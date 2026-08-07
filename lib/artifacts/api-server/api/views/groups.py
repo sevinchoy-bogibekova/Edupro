@@ -1,0 +1,238 @@
+
+import json
+import secrets
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_http_methods
+from django.db import connection
+from django.db.utils import IntegrityError
+from django.http import HttpResponse
+from api.utils import require_auth, require_role, log_action, fetchall_dict, fetchone_dict, hash_password, json_response
+ 
+ 
+def group_view_query(where="", params=None):
+    sql = """
+        SELECT g.id, g.name, g.teacher_id, g.subject_id, s.name as subject_name,
+               g.start_date, g.end_date, g.start_time, g.end_time,
+               g.schedule_days, g.schedule_type, g.active,
+               u.first_name as teacher_first_name, u.last_name as teacher_last_name,
+               (SELECT COUNT(*) FROM students st WHERE st.group_id=g.id) as student_count
+        FROM groups g
+        LEFT JOIN subjects s ON s.id = g.subject_id
+        LEFT JOIN teachers t ON t.id = g.teacher_id
+        LEFT JOIN users u ON u.id = t.user_id
+    """
+    if where:
+        sql += " WHERE " + where
+    sql += " ORDER BY g.name"
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params or [])
+        return fetchall_dict(cursor)
+ 
+ 
+def row_to_view(row):
+    teacher_name = None
+    if row.get("teacher_first_name"):
+        teacher_name = f"{row['teacher_first_name']} {row['teacher_last_name']}"
+    return {
+        "id": row["id"], "name": row["name"],
+        "teacherId": row["teacher_id"], "teacherName": teacher_name,
+        "subjectId": row["subject_id"], "subjectName": row["subject_name"],
+        "startDate": row["start_date"], "endDate": row["end_date"],
+        "startTime": row["start_time"], "endTime": row["end_time"],
+        "scheduleDays": row["schedule_days"], "scheduleType": row["schedule_type"],
+        "active": row["active"],
+        "studentCount": row["student_count"],
+    }
+ 
+ 
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_auth
+def list_groups(request):
+    rows = group_view_query()
+    return json_response([row_to_view(r) for r in rows])
+ 
+ 
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_auth
+def get_group(request, pk):
+    rows = group_view_query("g.id=%s", [pk])
+    if not rows:
+        return json_response({"error": "Group not found"}, 404)
+    view = row_to_view(rows[0])
+ 
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """SELECT st.id, u.first_name, u.last_name, u.photo_url
+               FROM students st JOIN users u ON u.id=st.user_id
+               WHERE st.group_id=%s ORDER BY u.last_name""",
+            [pk],
+        )
+        students = [
+            {"id": r[0], "firstName": r[1], "lastName": r[2], "photoUrl": r[3]}
+            for r in cursor.fetchall()
+        ]
+    view["students"] = students
+    return json_response(view)
+ 
+ 
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_auth
+@require_role("admin")
+def create_group(request):
+    try:
+        body = json.loads(request.body)
+    except Exception:
+        return json_response({"error": "Invalid JSON"}, 400)
+ 
+    if not body.get("name"):
+        return json_response({"error": "name majburiy"}, 400)
+ 
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """INSERT INTO groups (name, teacher_id, subject_id, start_date, end_date,
+               start_time, end_time, schedule_days, schedule_type, active)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            [body["name"], body.get("teacherId"), body.get("subjectId"),
+             body.get("startDate"), body.get("endDate"),
+             body.get("startTime"), body.get("endTime"),
+              body.get("scheduleDays"), body.get("scheduleType", "offline"),
+              bool(body.get("active", False))],
+        )
+        group_id = cursor.fetchone()[0]
+ 
+    log_action(request, "create_group", body["name"])
+    rows = group_view_query("g.id=%s", [group_id])
+    return json_response(row_to_view(rows[0]), 201)
+ 
+ 
+@csrf_exempt
+@require_http_methods(["PATCH"])
+@require_auth
+@require_role("admin")
+def update_group(request, pk):
+    try:
+        body = json.loads(request.body)
+    except Exception:
+        return json_response({"error": "Invalid JSON"}, 400)
+ 
+    field_map = {
+        "name": "name", "teacherId": "teacher_id", "subjectId": "subject_id",
+        "startDate": "start_date", "endDate": "end_date",
+        "startTime": "start_time", "endTime": "end_time",
+        "scheduleDays": "schedule_days", "scheduleType": "schedule_type",
+        "active": "active",
+    }
+    updates = {field_map[k]: v for k, v in body.items() if k in field_map}
+    if not updates:
+        return json_response({"error": "No fields to update"}, 400)
+ 
+    set_clause = ", ".join(f"{k}=%s" for k in updates)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"UPDATE groups SET {set_clause} WHERE id=%s RETURNING id",
+            list(updates.values()) + [pk],
+        )
+        row = cursor.fetchone()
+ 
+    if not row:
+        return json_response({"error": "Group not found"}, 404)
+ 
+    log_action(request, "update_group", str(pk))
+    rows = group_view_query("g.id=%s", [pk])
+    return json_response(row_to_view(rows[0]))
+ 
+ 
+@csrf_exempt
+@require_http_methods(["DELETE"])
+@require_auth
+@require_role("admin")
+def delete_group(request, pk):
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("DELETE FROM groups WHERE id=%s RETURNING name", [pk])
+            row = cursor.fetchone()
+    except IntegrityError:
+        return json_response(
+            {"error": "Bu guruhni o'chirib bo'lmaydi — unga o'quvchilar yoki darslar (imtihon, uy vazifa) biriktirilgan."},
+            400,
+        )
+    if not row:
+        return json_response({"error": "Group not found"}, 404)
+    log_action(request, "delete_group", row[0])
+    return HttpResponse(status=204)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_auth
+@require_role("admin", "receptionist")
+def activate_group(request, pk):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT name, (SELECT COUNT(*) FROM students WHERE group_id=groups.id) FROM groups WHERE id=%s",
+            [pk],
+        )
+        row = cursor.fetchone()
+        if not row:
+            return json_response({"error": "Group not found"}, 404)
+        if row[1] < 5:
+            return json_response({"error": "Guruhni faollashtirish uchun kamida 5 nafar o'quvchi kerak"}, 400)
+        cursor.execute("UPDATE groups SET active=TRUE WHERE id=%s", [pk])
+
+    # Generate / reset credentials for every student in this group
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """SELECT st.id, u.id AS user_id, u.first_name, u.last_name
+               FROM students st JOIN users u ON u.id = st.user_id
+               WHERE st.group_id = %s ORDER BY u.last_name""",
+            [pk],
+        )
+        students = fetchall_dict(cursor)
+
+    credentials = []
+    for st in students:
+        first = (st["first_name"] or "").lower().strip().replace(" ", "")
+        last  = (st["last_name"]  or "").lower().strip().replace(" ", "")
+        base_username = f"{first}.{last}" if first and last else f"student_{secrets.token_hex(4)}"
+
+        # Ensure username is unique
+        username = base_username
+        suffix = 1
+        while True:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT id FROM users WHERE username=%s AND id!=%s",
+                    [username, st["user_id"]],
+                )
+                if not cursor.fetchone():
+                    break
+            username = f"{base_username}{suffix}"
+            suffix += 1
+
+        # Readable password: Firstname + random 3-digit number
+        password = f"{(st['first_name'] or 'Student').capitalize()}@{secrets.randbelow(900) + 100}"
+        pw_hash  = hash_password(password)
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE users SET username=%s, password_hash=%s WHERE id=%s",
+                [username, pw_hash, st["user_id"]],
+            )
+
+        credentials.append({
+            "studentId": st["id"],
+            "firstName": st["first_name"],
+            "lastName":  st["last_name"],
+            "username":  username,
+            "password":  password,
+        })
+
+    log_action(request, "activate_group", str(pk))
+    rows = group_view_query("g.id=%s", [pk])
+    result = row_to_view(rows[0])
+    result["credentials"] = credentials
+    return json_response(result)
+ 
