@@ -49,7 +49,16 @@ def row_to_view(row):
 @require_http_methods(["GET"])
 @require_auth
 def list_groups(request):
-    rows = group_view_query()
+    conditions = []
+    params = []
+    if request.GET.get("teacherId"):
+        try:
+            conditions.append("g.teacher_id=%s")
+            params.append(int(request.GET["teacherId"]))
+        except (TypeError, ValueError):
+            pass
+    where = " AND ".join(conditions)
+    rows = group_view_query(where, params)
     return json_response([row_to_view(r) for r in rows])
  
  
@@ -64,13 +73,14 @@ def get_group(request, pk):
  
     with connection.cursor() as cursor:
         cursor.execute(
-            """SELECT st.id, u.first_name, u.last_name, u.photo_url
+            """SELECT st.id, u.first_name, u.last_name, u.photo_url, u.username
                FROM students st JOIN users u ON u.id=st.user_id
                WHERE st.group_id=%s ORDER BY u.last_name""",
             [pk],
         )
         students = [
-            {"id": r[0], "firstName": r[1], "lastName": r[2], "photoUrl": r[3]}
+            {"id": r[0], "firstName": r[1], "lastName": r[2],
+             "photoUrl": r[3], "username": r[4]}
             for r in cursor.fetchall()
         ]
     view["students"] = students
@@ -140,7 +150,7 @@ def update_group(request, pk):
     if not row:
         return json_response({"error": "Group not found"}, 404)
  
-    log_action(request, "update_group", str(pk))
+    log_action(request, "update_group", f"{updates.get('name', str(pk))} guruhi tahrirlandi (maydonlar: {', '.join(updates)})")
     rows = group_view_query("g.id=%s", [pk])
     return json_response(row_to_view(rows[0]))
  
@@ -178,8 +188,8 @@ def activate_group(request, pk):
         row = cursor.fetchone()
         if not row:
             return json_response({"error": "Group not found"}, 404)
-        if row[1] < 5:
-            return json_response({"error": "Guruhni faollashtirish uchun kamida 5 nafar o'quvchi kerak"}, 400)
+        if row[1] < 1:
+            return json_response({"error": "Guruhni faollashtirish uchun kamida 1 nafar o'quvchi kerak"}, 400)
         cursor.execute("UPDATE groups SET active=TRUE WHERE id=%s", [pk])
 
     # Generate / reset credentials for every student in this group
@@ -230,7 +240,7 @@ def activate_group(request, pk):
             "password":  password,
         })
 
-    log_action(request, "activate_group", str(pk))
+    log_action(request, "activate_group", f"{row[0]} guruhi faollashtirildi")
     rows = group_view_query("g.id=%s", [pk])
     result = row_to_view(rows[0])
     result["credentials"] = credentials

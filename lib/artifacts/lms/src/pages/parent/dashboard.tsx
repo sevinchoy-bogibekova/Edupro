@@ -26,12 +26,16 @@ const paymentStatusLabels: Record<string, string> = {
   paid: "To'langan",
   partial: "Qisman",
   unpaid: "To'lanmagan",
+  exempt: "To'lov shart emas",
+  deferred: "1 oy qarzdor",
 };
 
 const paymentStatusColors: Record<string, string> = {
   paid: "bg-green-100 text-green-700",
   partial: "bg-yellow-100 text-yellow-700",
   unpaid: "bg-destructive/10 text-destructive",
+  exempt: "bg-slate-100 text-slate-700",
+  deferred: "bg-blue-100 text-blue-700",
 };
 
 const attendanceStatusConfig: Record<string, { label: string; className: string }> = {

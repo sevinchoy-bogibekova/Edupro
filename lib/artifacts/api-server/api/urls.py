@@ -38,6 +38,8 @@ urlpatterns = [
  
     # Students
     path("students", method_router(GET=students.list_students, POST=students.create_student)),
+    path("students/export", students.export_students),
+    path("students/import", students.import_students),
     path("students/<int:pk>", method_router(GET=students.get_student, PATCH=students.update_student, DELETE=students.delete_student)),
  
     # Groups
@@ -68,6 +70,7 @@ urlpatterns = [
     # Tests
     path("tests", method_router(GET=tests.list_tests, POST=tests.create_test)),
     path("tests/generate-ai", tests.generate_test_ai),
+    path("tests/import-questions", tests.import_test_questions),
     path("tests/<int:pk>", method_router(GET=tests.get_test, PATCH=tests.update_test, DELETE=tests.delete_test)),
     path("tests/<int:pk>/take", tests.take_test),
     path("tests/<int:pk>/submit", tests.submit_test),

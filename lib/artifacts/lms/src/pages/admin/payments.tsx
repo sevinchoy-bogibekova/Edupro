@@ -11,37 +11,29 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { Plus, Edit2, Trash2, CreditCard, TrendingUp, CheckCircle2, Clock, AlertCircle, Users, ChevronRight } from "lucide-react";
+import { Plus, Edit2, Trash2, CreditCard, TrendingUp, CheckCircle2, Clock, AlertCircle, Users, ChevronRight, ShieldOff, CalendarClock } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
+import { formatMonth, paidAmountOf, remainingOf } from "@/lib/payment-utils";
 
 // UZS formatlovchi
 function formatUZS(amount: number): string {
   return amount.toLocaleString("uz-UZ").replace(/,/g, " ") + " so'm";
 }
 
-const UZ_MONTHS: Record<string, string> = {
-  "01": "Yanvar", "02": "Fevral", "03": "Mart", "04": "Aprel",
-  "05": "May", "06": "Iyun", "07": "Iyul", "08": "Avgust",
-  "09": "Sentabr", "10": "Oktabr", "11": "Noyabr", "12": "Dekabr",
-};
-
-function formatMonth(month: string): string {
-  const [year, m] = month.split("-");
-  return `${UZ_MONTHS[m] || m} ${year}`;
-}
-
 const statusLabels: Record<string, { label: string; className: string; icon: any }> = {
-  paid:    { label: "To'langan",         className: "bg-green-100 text-green-700 border-green-200",    icon: CheckCircle2 },
-  partial: { label: "Qisman to'langan",  className: "bg-yellow-100 text-yellow-700 border-yellow-200", icon: Clock },
-  unpaid:  { label: "To'lanmagan",       className: "bg-red-100 text-red-700 border-red-200",          icon: AlertCircle },
+  paid:     { label: "To'langan",              className: "bg-green-100 text-green-700 border-green-200",    icon: CheckCircle2 },
+  partial:  { label: "Qisman to'langan",       className: "bg-yellow-100 text-yellow-700 border-yellow-200", icon: Clock },
+  unpaid:   { label: "To'lanmagan",            className: "bg-red-100 text-red-700 border-red-200",          icon: AlertCircle },
+  exempt:   { label: "Bu oyda to'lov shart emas", className: "bg-slate-100 text-slate-700 border-slate-200",    icon: ShieldOff },
+  deferred: { label: "1 oy qarzdor qoldi",       className: "bg-blue-100 text-blue-700 border-blue-200",       icon: CalendarClock },
 };
 
 const paymentSchema = z.object({
   studentId: z.coerce.number().min(1, "O'quvchi tanlanishi shart"),
   amount: z.coerce.number().min(1000, "Summa kamida 1 000 so'm bo'lishi kerak"),
   paidAmount: z.coerce.number().min(0).optional(),
-  status: z.enum(["paid", "unpaid", "partial"]),
+  status: z.enum(["paid", "unpaid", "partial", "exempt", "deferred"]),
   month: z.string().min(1, "Oy kiritilishi shart"),
   paidDate: z.string().optional(),
 }).refine((data) => {
@@ -89,6 +81,7 @@ export default function AdminPaymentsPage() {
     enabled: selectedGroupId !== null,
   });
   const selectedGroup = groupSummary.find((group: any) => group.groupId === selectedGroupId);
+  const selectedDebtor = debtors?.find((d: any) => d.studentId === selectedStudentId);
 
   const defaultValues: PaymentFormValues = {
     studentId: 0,
@@ -110,6 +103,8 @@ export default function AdminPaymentsPage() {
     queryClient.invalidateQueries({ queryKey: getListPaymentsQueryKey() });
     queryClient.invalidateQueries({ queryKey: ["payments", "debtors"] });
     queryClient.invalidateQueries({ queryKey: ["payments", "group-summary"] });
+    queryClient.invalidateQueries({ queryKey: ["payments", "student-history"] });
+    queryClient.invalidateQueries({ queryKey: ["payments", "group-history"] });
     queryClient.invalidateQueries({ queryKey: ["receptionist-dashboard"] });
   };
 
@@ -155,7 +150,7 @@ export default function AdminPaymentsPage() {
       studentId: payment.studentId,
       amount: payment.amount,
       paidAmount: payment.paidAmount ?? undefined,
-      status: payment.status as "paid" | "unpaid" | "partial",
+      status: payment.status as "paid" | "unpaid" | "partial" | "exempt" | "deferred",
       month: payment.month,
       paidDate: payment.paidDate ? payment.paidDate.substring(0, 10) : "",
     });
@@ -177,13 +172,12 @@ export default function AdminPaymentsPage() {
     }
   };
 
-  // Statistika
-  const totalPaid    = payments?.filter((p) => p.status === "paid").reduce((s, p) => s + p.amount, 0) ?? 0;
-  const totalDebt    = payments?.filter((p) => p.status !== "paid").reduce((s, p) => {
-    const paid = (p as any).paidAmount ?? 0;
-    return s + (p.amount - paid);
-  }, 0) ?? 0;
-  const debtorCount  = debtors?.length ?? 0;
+  // Statistika — to'langan summa har bir yozuvning haqiqiy to'langan qismidan
+  const totalPaid = payments?.reduce((s, p) => s + paidAmountOf(p as any), 0) ?? 0;
+  const totalDebt = payments?.reduce((s, p) => (
+    ["paid", "exempt", "deferred"].includes(p.status) ? s : s + remainingOf(p as any)
+  ), 0) ?? 0;
+  const debtorCount = debtors?.length ?? 0;
 
   const PaymentDialog = (
     <Dialog open={isCreateOpen} onOpenChange={(open) => {
@@ -234,6 +228,8 @@ export default function AdminPaymentsPage() {
                       <SelectItem value="paid">✅ To'langan</SelectItem>
                       <SelectItem value="partial">🟡 Qisman to'langan</SelectItem>
                       <SelectItem value="unpaid">❌ To'lanmagan</SelectItem>
+                      <SelectItem value="exempt">🚫 Bu oyda to'lov qilishi shart emas</SelectItem>
+                      <SelectItem value="deferred">⏳ 1 oy qarzdor qoldi (keyingi oyga)</SelectItem>
                     </SelectContent>
                   </Select>
                   <FormMessage />
@@ -370,6 +366,7 @@ export default function AdminPaymentsPage() {
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </div>
                 <div className="mt-3 flex justify-between text-sm"><span>To'lov qilgan</span><b className="text-green-600">{group.paidStudents} ta</b></div>
+                <div className="mt-1 flex justify-between text-sm"><span>Qarzdor</span><b className="text-red-600">{group.debtorStudents ?? 0} ta</b></div>
                 <div className="mt-1 flex justify-between text-sm"><span>To'lov yozuvlari</span><b>{group.paymentCount} ta</b></div>
                 <div className="mt-3 text-xs font-medium text-primary">Batafsil ko'rish</div>
               </button>
@@ -411,8 +408,9 @@ export default function AdminPaymentsPage() {
                     payments?.map((payment) => {
                       const s = statusLabels[payment.status] || statusLabels.unpaid;
                       const Icon = s.icon;
-                      const paidAmt = (payment as any).paidAmount as number | null | undefined;
-                      const remaining = paidAmt != null ? payment.amount - paidAmt : null;
+                      const paidAmt = paidAmountOf(payment as any);
+                      const remaining = remainingOf(payment as any);
+                      const nonDebt = ["exempt", "deferred"].includes(payment.status);
                       return (
                         <TableRow key={payment.id}>
                            <TableCell className="font-medium">
@@ -428,14 +426,20 @@ export default function AdminPaymentsPage() {
                             </span>
                           </TableCell>
                           <TableCell className="text-sm">
-                            {payment.status === "partial" && paidAmt != null ? (
-                              <div className="space-y-0.5">
-                                <div className="text-green-600 font-medium">✓ {formatUZS(paidAmt)}</div>
-                                <div className="text-red-500">– {formatUZS(remaining!)}</div>
+                            {paidAmt > 0 && (
+                              <div className="text-green-600 font-medium">✓ {formatUZS(paidAmt)}</div>
+                            )}
+                            {remaining > 0 && !nonDebt && (
+                              <div className={paidAmt > 0 ? "text-red-500" : "text-muted-foreground"}>
+                                {paidAmt > 0 ? "– " : ""}{formatUZS(remaining)}
                               </div>
-                            ) : payment.status === "paid" ? (
-                              <span className="text-green-600 font-medium">✓ {formatUZS(payment.amount)}</span>
-                            ) : (
+                            )}
+                            {nonDebt && (
+                              <span className="text-muted-foreground">
+                                {payment.status === "exempt" ? "To'lov talab qilinmaydi" : "1 oy qarzdor qoldi"}
+                              </span>
+                            )}
+                            {paidAmt === 0 && remaining === 0 && !nonDebt && (
                               <span className="text-muted-foreground">—</span>
                             )}
                           </TableCell>
@@ -475,7 +479,8 @@ export default function AdminPaymentsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>O'quvchi</TableHead>
-                    <TableHead>Oy</TableHead>
+                    <TableHead>Guruh</TableHead>
+                    <TableHead>Qarzdor oylar</TableHead>
                     <TableHead>Jami summa</TableHead>
                     <TableHead>To'langan</TableHead>
                     <TableHead>Qolgan qarz</TableHead>
@@ -485,10 +490,10 @@ export default function AdminPaymentsPage() {
                 </TableHeader>
                 <TableBody>
                   {debtorsLoading ? (
-                    <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground">Yuklanmoqda...</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">Yuklanmoqda...</TableCell></TableRow>
                   ) : !debtors || debtors.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="text-center py-10">
+                      <TableCell colSpan={8} className="text-center py-10">
                         <div className="flex flex-col items-center gap-2 text-muted-foreground">
                           <CheckCircle2 className="h-8 w-8 text-green-500" />
                           <span className="font-medium text-green-600">Barcha to'lovlar amalga oshirilgan!</span>
@@ -496,21 +501,29 @@ export default function AdminPaymentsPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    debtors.map((payment: any) => {
-                      const s = statusLabels[payment.status] || statusLabels.unpaid;
+                    debtors.map((debtor: any) => {
+                      const s = statusLabels[debtor.status] || statusLabels.unpaid;
                       const Icon = s.icon;
-                      const paidAmt = payment.paidAmount as number | null | undefined;
-                      const remaining = paidAmt != null ? payment.amount - paidAmt : payment.amount;
                       return (
-                        <TableRow key={payment.id} className="hover:bg-red-50/50">
-                          <TableCell className="font-medium">{payment.studentName}</TableCell>
-                          <TableCell className="text-muted-foreground">{formatMonth(payment.month)}</TableCell>
-                          <TableCell className="font-bold">{formatUZS(payment.amount)}</TableCell>
+                        <TableRow key={debtor.studentId} className="hover:bg-red-50/50">
+                          <TableCell className="font-medium">
+                            <button
+                              className="text-left text-primary hover:underline"
+                              onClick={() => setSelectedStudentId(debtor.studentId)}
+                            >
+                              {debtor.studentName}
+                            </button>
+                          </TableCell>
+                          <TableCell className="text-sm">{debtor.groupName || "—"}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {debtor.months?.map((m: any) => formatMonth(m.month)).join(", ") || "—"}
+                          </TableCell>
+                          <TableCell className="font-bold">{formatUZS(debtor.amount ?? 0)}</TableCell>
                           <TableCell className="text-green-600 font-medium">
-                            {paidAmt != null ? formatUZS(paidAmt) : "—"}
+                            {debtor.paidAmount ? formatUZS(debtor.paidAmount) : "—"}
                           </TableCell>
                           <TableCell className="font-bold text-red-600">
-                            {formatUZS(remaining)}
+                            {formatUZS(debtor.debt ?? debtor.remaining ?? 0)}
                           </TableCell>
                           <TableCell>
                             <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${s.className}`}>
@@ -519,8 +532,8 @@ export default function AdminPaymentsPage() {
                             </span>
                           </TableCell>
                           <TableCell className="text-right">
-                            <Button variant="ghost" size="icon" onClick={() => { setActiveTab("all"); handleEdit(payment); }}>
-                              <Edit2 className="h-4 w-4" />
+                            <Button variant="ghost" size="icon" title="Batafsil" onClick={() => setSelectedStudentId(debtor.studentId)}>
+                              <ChevronRight className="h-4 w-4" />
                             </Button>
                           </TableCell>
                         </TableRow>
@@ -536,7 +549,14 @@ export default function AdminPaymentsPage() {
 
       <Dialog open={selectedStudentId !== null} onOpenChange={(open) => !open && setSelectedStudentId(null)}>
         <DialogContent className="max-w-2xl">
-          <DialogHeader><DialogTitle>O'quvchi to'lovlari tarixi</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>
+              {selectedDebtor?.studentName || "O'quvchi"} — to'lovlar tarixi
+            </DialogTitle>
+            {selectedDebtor?.groupName && (
+              <p className="text-sm text-muted-foreground">Guruh: {selectedDebtor.groupName}</p>
+            )}
+          </DialogHeader>
           <div className="rounded-md border">
             <Table>
               <TableHeader><TableRow><TableHead>Oy</TableHead><TableHead>Guruh</TableHead><TableHead>Holati</TableHead><TableHead>To'langan sana</TableHead><TableHead>Summa</TableHead></TableRow></TableHeader>
@@ -547,7 +567,7 @@ export default function AdminPaymentsPage() {
                     <TableCell>{payment.groupName || "—"}</TableCell>
                     <TableCell>{statusLabels[payment.status]?.label || payment.status}</TableCell>
                     <TableCell>{payment.paidDate ? format(new Date(payment.paidDate), "dd.MM.yyyy") : "—"}</TableCell>
-                    <TableCell>{formatUZS(payment.status === "paid" ? payment.amount : (payment.paidAmount ?? 0))}</TableCell>
+                    <TableCell>{formatUZS(paidAmountOf(payment))}</TableCell>
                   </TableRow>
                 )) : <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">To'lov tarixi topilmadi.</TableCell></TableRow>}
               </TableBody>
@@ -577,7 +597,7 @@ export default function AdminPaymentsPage() {
                     <TableCell><button className="text-left font-medium text-primary hover:underline" onClick={() => { setSelectedGroupId(null); setSelectedStudentId(payment.studentId); }}>{payment.studentName}</button></TableCell>
                     <TableCell>{formatMonth(payment.month)}</TableCell>
                     <TableCell>{statusLabels[payment.status]?.label || payment.status}</TableCell>
-                    <TableCell>{formatUZS(payment.paidAmount ?? (payment.status === "paid" ? payment.amount : 0))}</TableCell>
+                    <TableCell>{formatUZS(paidAmountOf(payment))}</TableCell>
                     <TableCell>{payment.paidDate ? format(new Date(payment.paidDate), "dd.MM.yyyy") : "—"}</TableCell>
                   </TableRow>
                 )) : (

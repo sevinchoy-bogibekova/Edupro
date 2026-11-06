@@ -17,13 +17,46 @@ import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import * as z from "zod";
-import { Plus, Trash2, CheckSquare, HelpCircle, Sparkles, Loader2, RotateCcw, Edit2 } from "lucide-react";
+import { Plus, Trash2, CheckSquare, HelpCircle, Sparkles, Loader2, RotateCcw, Edit2, Upload, Printer } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 
 function apiFetch(path: string, opts?: RequestInit) {
   return fetch(`/api${path}`, { credentials: "include", headers: { "Content-Type": "application/json" }, ...opts });
+}
+
+async function printTest(testId: number, title: string) {
+  const res = await apiFetch(`/tests/${testId}`);
+  if (!res.ok) return;
+  const test = await res.json();
+  const questions = Array.isArray(test.questions) ? test.questions : [];
+  const letters = ["A", "B", "C", "D"];
+  const html = `<!doctype html><html><head><meta charset="utf-8" /><title>${title}</title>
+    <style>
+      body { font-family: Arial, sans-serif; padding: 24px; color: #111; }
+      h1 { font-size: 20px; margin-bottom: 4px; }
+      .meta { color: #555; font-size: 13px; margin-bottom: 18px; }
+      .q { margin-bottom: 14px; page-break-inside: avoid; }
+      .q p { margin: 0 0 4px; font-weight: 600; }
+      .opt { margin-left: 18px; font-size: 13px; }
+      .name { margin-bottom: 16px; font-size: 13px; }
+      @media print { body { padding: 0; } }
+    </style></head><body>
+    <h1>${title}</h1>
+    <div class="meta">Guruh: ${test.groupName || "—"} • Fan: ${test.subjectName || "—"} • Savollar: ${questions.length} ta</div>
+    <div class="name">F.I.SH: _______________________________ &nbsp;&nbsp; Sana: ____________</div>
+    ${questions.map((q: any, i: number) => `
+      <div class="q"><p>${i + 1}. ${q.question}</p>
+      ${(q.options || []).map((o: string, oi: number) => `<div class="opt">${letters[oi] || ""}) ${o}</div>`).join("")}</div>`).join("")}
+    </body></html>`;
+  const win = window.open("", "_blank", "width=800,height=900");
+  if (!win) return;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 250);
 }
 
 const questionSchema = z.object({
@@ -110,15 +143,15 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
               placeholder="Masalan: Kvadrat tenglamalar, tengsizliklar, grafik usullari" />
           </div>
           <div>
-            <Label>Savollar soni (10–100)</Label>
+            <Label>Savollar soni (1–100)</Label>
             <div className="flex gap-2 mt-1">
               <Input
                 type="number"
-                min={10}
+                min={1}
                 max={100}
                 value={questionCount}
                 onChange={(e) => {
-                  const v = Math.min(100, Math.max(10, parseInt(e.target.value) || 10));
+                  const v = Math.min(100, Math.max(1, parseInt(e.target.value) || 1));
                   setQuestionCount(String(v));
                 }}
                 className="w-24"
@@ -126,7 +159,7 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
               <Select value={questionCount} onValueChange={setQuestionCount}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {[10, 20, 30, 40, 50, 60, 70, 80, 100].map((n) => (
+                  {[1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 100].map((n) => (
                     <SelectItem key={n} value={String(n)}>{n} ta</SelectItem>
                   ))}
                 </SelectContent>
@@ -192,25 +225,49 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
 function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
   const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const form = useForm<z.infer<typeof testSchema>>({
     resolver: zodResolver(testSchema),
     defaultValues: { title: "", groupId: 0, subjectId: 0, questions: [{ question: "", options: ["", "", "", ""], correctIndex: 0 }] },
   });
-  const { fields, append, remove } = useFieldArray({ control: form.control, name: "questions" });
+  const { fields, append, remove, replace } = useFieldArray({ control: form.control, name: "questions" });
+
+  const importFile = async (file: File) => {
+    setImporting(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const r = await fetch("/api/tests/import-questions", { method: "POST", credentials: "include", body: fd });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || "Faylni o'qib bo'lmadi");
+      if (data.questions?.length) {
+        replace(data.questions);
+        toast({ title: `✅ ${data.questions.length} ta savol fayldan yuklandi` });
+      }
+    } catch (err: any) {
+      toast({ title: "Xatolik", description: err?.message || "Import xatoligi", variant: "destructive" });
+    }
+    setImporting(false);
+  };
 
   const onSubmit = async (values: z.infer<typeof testSchema>) => {
     try {
+      const payload: any = { title: values.title, groupId: values.groupId, subjectId: values.subjectId, questions: values.questions };
+      if (teacherId) payload.teacherId = teacherId;
       const r = await apiFetch("/tests", {
         method: "POST",
-        body: JSON.stringify({ title: values.title, groupId: values.groupId, subjectId: values.subjectId, teacherId, questions: values.questions }),
+        body: JSON.stringify(payload),
       });
-      if (!r.ok) throw new Error();
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err?.error || "Xatolik yuz berdi");
+      }
       toast({ title: "✅ Test muvaffaqiyatli yaratildi" });
       setIsOpen(false);
       form.reset({ title: "", groupId: 0, subjectId: 0, questions: [{ question: "", options: ["", "", "", ""], correctIndex: 0 }] });
       onCreated();
-    } catch { toast({ title: "Xatolik yuz berdi", variant: "destructive" }); }
+    } catch (err: any) { toast({ title: err?.message || "Xatolik yuz berdi", variant: "destructive" }); }
   };
 
   return (
@@ -247,6 +304,29 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
                 )} />
               </div>
               <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-3 py-2">
+                  <Upload className="h-4 w-4 text-primary" />
+                  <span className="text-sm text-muted-foreground">Excel/CSV fayldan savollarni yuklash</span>
+                  <label className="ml-auto">
+                    <input
+                      type="file"
+                      accept=".xlsx,.csv,.tsv"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) importFile(file);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                    <span className="inline-flex items-center rounded-md border px-3 py-1.5 text-sm cursor-pointer hover:bg-muted">
+                      {importing ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1" />}
+                      Fayl tanlash
+                    </span>
+                  </label>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Fayl ustunlari: <b>Savol | A | B | C | D | To'g'ri javob (A/B/C/D)</b>
+                </p>
                 <div className="flex items-center justify-between">
                   <h3 className="font-semibold">Savollar</h3>
                   <Button type="button" variant="outline" size="sm" onClick={() => append({ question: "", options: ["", "", "", ""], correctIndex: 0 })}>
@@ -438,7 +518,7 @@ export default function TeacherTestsPage() {
         <TabsList>
           <TabsTrigger value="ai" className="gap-1.5"><Sparkles className="h-4 w-4" /> AI bilan yaratish</TabsTrigger>
           <TabsTrigger value="manual" className="gap-1.5"><Plus className="h-4 w-4" /> Qo'lda yaratish</TabsTrigger>
-          <TabsTrigger value="list" className="gap-1.5"><CheckSquare className="h-4 w-4" /> Mening testlarim</TabsTrigger>
+          <TabsTrigger value="list" className="gap-1.5"><CheckSquare className="h-4 w-4" /> Barcha testlar</TabsTrigger>
         </TabsList>
 
         <TabsContent value="ai" className="mt-4">
@@ -474,6 +554,9 @@ export default function TeacherTestsPage() {
                     <div className="flex items-start justify-between gap-2">
                       <CardTitle className="text-base leading-snug">{t.title}</CardTitle>
                       <div className="flex shrink-0 -mt-1 -mr-2">
+                        <Button variant="ghost" size="icon" title="Chop etish" onClick={() => printTest(t.id, t.title)}>
+                          <Printer className="h-4 w-4" />
+                        </Button>
                         <Button variant="ghost" size="icon" onClick={() => setEditTestId(t.id)}>
                           <Edit2 className="h-4 w-4" />
                         </Button>

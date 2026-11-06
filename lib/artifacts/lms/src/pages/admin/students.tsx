@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useListStudents, useCreateStudent, useUpdateStudent, useDeleteStudent, useListGroups, useListParents, getListStudentsQueryKey, getListGroupsQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { Plus, Edit2, Trash2, GraduationCap } from "lucide-react";
+import { Plus, Edit2, Trash2, GraduationCap, Download, Upload, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cleanPayload } from "@/lib/form-utils";
@@ -30,6 +30,8 @@ const studentSchema = z.object({
   parentId: z.coerce.number().optional().transform(val => val === 0 ? undefined : val),
 });
 
+const EMPTY_FORM = { firstName: "", lastName: "", username: "", password: "", phone: "", address: "", birthDate: "", groupName: "" };
+
 export default function AdminStudentsPage() {
   const { user } = useAuth();
   const isReceptionist = user?.role === "receptionist";
@@ -45,18 +47,17 @@ export default function AdminStudentsPage() {
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const form = useForm<z.infer<typeof studentSchema>>({
     resolver: zodResolver(studentSchema),
-    defaultValues: { firstName: "", lastName: "", username: "", password: "", phone: "", address: "", birthDate: "", groupName: "" },
+    defaultValues: EMPTY_FORM,
   });
 
   const onSubmit = (values: z.infer<typeof studentSchema>) => {
     if (!editingId) {
-      if (isReceptionist && (!values.groupName || !values.groupName.trim())) {
-        form.setError("groupName", { message: "Fan / guruh nomi majburiy" });
-        return;
-      }
       if (!isReceptionist && (!values.username || values.username.trim().length < 1)) {
         form.setError("username", { message: "Username majburiy" }); return;
       }
@@ -66,10 +67,16 @@ export default function AdminStudentsPage() {
     }
 
     if (editingId) {
-       const { password, username, groupName, ...updateData } = values;
-      updateStudent.mutate({ id: editingId, data: cleanPayload(updateData) as any }, {
+      // username/groupName faqat ko'rsatish uchun — yangilashda yuborilmaydi
+      const { password, username, groupName, ...updateData } = values;
+      const payload = cleanPayload(updateData) as any;
+      // Bo'sh tug'ilgan sana/manzil ham saqlanishi (tozalanishi) uchun null yuboramiz
+      if (!values.birthDate) payload.birthDate = null;
+      if (!values.address || !values.address.trim()) payload.address = null;
+      updateStudent.mutate({ id: editingId, data: payload }, {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: getListStudentsQueryKey() });
+          queryClient.invalidateQueries({ queryKey: getListGroupsQueryKey() });
           toast({ title: "O'quvchi yangilandi" });
           setIsCreateOpen(false);
           setEditingId(null);
@@ -79,17 +86,14 @@ export default function AdminStudentsPage() {
         }
       });
     } else {
-       const createData = isReceptionist
-         ? { ...values, groupId: undefined, parentId: undefined, birthDate: undefined }
-         : values;
-       createStudent.mutate({ data: cleanPayload(createData as any) as any }, {
+      createStudent.mutate({ data: cleanPayload(values as any) as any }, {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: getListStudentsQueryKey() });
-           queryClient.invalidateQueries({ queryKey: getListGroupsQueryKey() });
-           queryClient.invalidateQueries({ queryKey: ["receptionist-dashboard"] });
+          queryClient.invalidateQueries({ queryKey: getListGroupsQueryKey() });
+          queryClient.invalidateQueries({ queryKey: ["receptionist-dashboard"] });
           toast({ title: "O'quvchi qo'shildi" });
           setIsCreateOpen(false);
-           form.reset({ firstName: "", lastName: "", username: "", password: "", phone: "", address: "", birthDate: "", groupName: "" });
+          form.reset(EMPTY_FORM);
         },
         onError: (err: any) => {
           toast({ title: "Xatolik", description: err?.data?.error || err?.message || "Qo'shib bo'lmadi", variant: "destructive" });
@@ -106,8 +110,8 @@ export default function AdminStudentsPage() {
       password: "", // Don't prefill password
       phone: student.phone || "",
       address: student.address || "",
-       birthDate: student.birthDate ? student.birthDate.substring(0, 10) : "",
-       groupName: student.groupName || "",
+      birthDate: student.birthDate ? student.birthDate.substring(0, 10) : "",
+      groupName: student.groupName || "",
       groupId: student.groupId,
       parentId: student.parentId
     });
@@ -120,6 +124,8 @@ export default function AdminStudentsPage() {
       deleteStudent.mutate({ id }, {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: getListStudentsQueryKey() });
+          queryClient.invalidateQueries({ queryKey: getListGroupsQueryKey() });
+          queryClient.invalidateQueries({ queryKey: ["receptionist-dashboard"] });
           toast({ title: "O'quvchi o'chirildi" });
         },
         onError: (err: any) => {
@@ -129,100 +135,183 @@ export default function AdminStudentsPage() {
     }
   };
 
+  // ─── Excel eksport ──────────────────────────────────────────────────
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      const res = await fetch("/api/students/export", { credentials: "include" });
+      if (!res.ok) throw new Error("Eksport xatoligi");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "oquvchilar.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast({ title: "✅ Excel fayl yuklab olindi" });
+    } catch (err: any) {
+      toast({ title: "Xatolik", description: err?.message || "Eksport qilib bo'lmadi", variant: "destructive" });
+    }
+    setExporting(false);
+  };
+
+  // ─── Excel import ───────────────────────────────────────────────────
+  const importExcel = async (file: File) => {
+    setImporting(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/students/import", {
+        method: "POST",
+        credentials: "include",
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "Import xatoligi");
+      queryClient.invalidateQueries({ queryKey: getListStudentsQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getListGroupsQueryKey() });
+      const failed = data.failed ?? 0;
+      toast({
+        title: `✅ ${data.created ?? 0} ta o'quvchi import qilindi`,
+        description: failed
+          ? `${failed} qatorda xato: ${(data.errors || []).slice(0, 3).join("; ")}`
+          : undefined,
+        variant: failed ? "destructive" : undefined,
+      });
+    } catch (err: any) {
+      toast({ title: "Xatolik", description: err?.message || "Import qilib bo'lmadi", variant: "destructive" });
+    }
+    setImporting(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
           <h1 className="text-3xl font-serif font-bold tracking-tight">O'quvchilar</h1>
           <p className="text-muted-foreground mt-1">O'quvchilar ro'yxatini boshqaring.</p>
         </div>
-        <Dialog open={isCreateOpen} onOpenChange={(open) => {
-          setIsCreateOpen(open);
-           if (!open) { setEditingId(null); form.reset({ firstName: "", lastName: "", username: "", password: "", phone: "", address: "", birthDate: "", groupName: "" }); }
-        }}>
-          <DialogTrigger asChild>
-            <Button><Plus className="mr-2 h-4 w-4" /> O'quvchi qo'shish</Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-xl">
-            <DialogHeader>
-              <DialogTitle>{editingId ? "O'quvchini tahrirlash" : "Yangi o'quvchi"}</DialogTitle>
-            </DialogHeader>
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <FormField control={form.control} name="firstName" render={({ field }) => (
-                    <FormItem><FormLabel>Ismi</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.csv,.tsv"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) importExcel(file);
+            }}
+          />
+          <Button
+            variant="outline"
+            className="gap-2"
+            disabled={importing}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            Excel import
+          </Button>
+          <Button
+            variant="outline"
+            className="gap-2"
+            disabled={exporting}
+            onClick={exportExcel}
+          >
+            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            Excel eksport
+          </Button>
+          <Dialog open={isCreateOpen} onOpenChange={(open) => {
+            setIsCreateOpen(open);
+            if (!open) { setEditingId(null); form.reset(EMPTY_FORM); }
+          }}>
+            <DialogTrigger asChild>
+              <Button><Plus className="mr-2 h-4 w-4" /> O'quvchi qo'shish</Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-xl">
+              <DialogHeader>
+                <DialogTitle>{editingId ? "O'quvchini tahrirlash" : "Yangi o'quvchi"}</DialogTitle>
+              </DialogHeader>
+              <Form {...form}>
+                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <FormField control={form.control} name="firstName" render={({ field }) => (
+                      <FormItem><FormLabel>Ismi</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                    )} />
+                    <FormField control={form.control} name="lastName" render={({ field }) => (
+                      <FormItem><FormLabel>Familiyasi</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                    )} />
+                  </div>
+
+                  {!editingId && !isReceptionist && (
+                    <div className="grid grid-cols-2 gap-4">
+                      <FormField control={form.control} name="username" render={({ field }) => (
+                        <FormItem><FormLabel>Login</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                      )} />
+                      <FormField control={form.control} name="password" render={({ field }) => (
+                        <FormItem><FormLabel>Parol</FormLabel><FormControl><Input type="password" {...field} /></FormControl><FormMessage /></FormItem>
+                      )} />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <FormField control={form.control} name="groupId" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Guruh</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
+                          <FormControl><SelectTrigger><SelectValue placeholder="Guruhni tanlang" /></SelectTrigger></FormControl>
+                          <SelectContent>
+                            {groups?.map(g => <SelectItem key={g.id} value={g.id.toString()}>{g.name}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    {isReceptionist ? (
+                      <FormField control={form.control} name="groupName" render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Yangi guruh nomi</FormLabel>
+                          <FormControl><Input {...field} placeholder="Ixtiyoriy: masalan, Ingliz tili Beginner" /></FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    ) : (
+                      <FormField control={form.control} name="parentId" render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Ota-ona</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
+                            <FormControl><SelectTrigger><SelectValue placeholder="Tanlang" /></SelectTrigger></FormControl>
+                            <SelectContent>
+                              {parents?.map(p => <SelectItem key={p.id} value={p.id.toString()}>{p.firstName} {p.lastName}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <FormField control={form.control} name="birthDate" render={({ field }) => (
+                      <FormItem><FormLabel>Tug'ilgan sana <span className="text-xs font-normal text-muted-foreground">(ixtiyoriy)</span></FormLabel><FormControl><Input type="date" {...field} /></FormControl><FormMessage /></FormItem>
+                    )} />
+                    <FormField control={form.control} name="phone" render={({ field }) => (
+                      <FormItem><FormLabel>Telefon</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                    )} />
+                  </div>
+                  <FormField control={form.control} name="address" render={({ field }) => (
+                    <FormItem><FormLabel>Manzil <span className="text-xs font-normal text-muted-foreground">(ixtiyoriy)</span></FormLabel><FormControl><Input {...field} placeholder="Ixtiyoriy" /></FormControl><FormMessage /></FormItem>
                   )} />
-                  <FormField control={form.control} name="lastName" render={({ field }) => (
-                    <FormItem><FormLabel>Familiyasi</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
-                  )} />
-                </div>
-                 {!editingId && (isReceptionist ? (
-                   <FormField control={form.control} name="groupName" render={({ field }) => (
-                     <FormItem>
-                        <FormLabel>Fan / guruh nomi <span className="text-destructive">*</span></FormLabel>
-                       <FormControl><Input {...field} placeholder="Masalan: Ingliz tili Beginner" /></FormControl>
-                       <FormMessage />
-                     </FormItem>
-                   )} />
-                 ) : (
-                   <div className="grid grid-cols-2 gap-4">
-                     <FormField control={form.control} name="username" render={({ field }) => (
-                       <FormItem><FormLabel>Login</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
-                     )} />
-                     <FormField control={form.control} name="password" render={({ field }) => (
-                       <FormItem><FormLabel>Parol</FormLabel><FormControl><Input type="password" {...field} /></FormControl><FormMessage /></FormItem>
-                     )} />
-                   </div>
-                 ))}
-                 {!isReceptionist && <div className="grid grid-cols-2 gap-4">
-                   <FormField control={form.control} name="groupId" render={({ field }) => (
-                     <FormItem>
-                       <FormLabel>Guruh</FormLabel>
-                       <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
-                         <FormControl><SelectTrigger><SelectValue placeholder="Tanlang" /></SelectTrigger></FormControl>
-                         <SelectContent>
-                           {groups?.map(g => <SelectItem key={g.id} value={g.id.toString()}>{g.name}</SelectItem>)}
-                         </SelectContent>
-                       </Select>
-                       <FormMessage />
-                     </FormItem>
-                   )} />
-                   <FormField control={form.control} name="parentId" render={({ field }) => (
-                     <FormItem>
-                       <FormLabel>Ota-ona</FormLabel>
-                       <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
-                         <FormControl><SelectTrigger><SelectValue placeholder="Tanlang" /></SelectTrigger></FormControl>
-                         <SelectContent>
-                           {parents?.map(p => <SelectItem key={p.id} value={p.id.toString()}>{p.firstName} {p.lastName}</SelectItem>)}
-                         </SelectContent>
-                       </Select>
-                       <FormMessage />
-                     </FormItem>
-                   )} />
-                 </div>}
-                 {!isReceptionist && (
-                   <div className="grid grid-cols-2 gap-4">
-                     <FormField control={form.control} name="birthDate" render={({ field }) => (
-                       <FormItem><FormLabel>Tug'ilgan sana</FormLabel><FormControl><Input type="date" {...field} /></FormControl><FormMessage /></FormItem>
-                     )} />
-                     <FormField control={form.control} name="phone" render={({ field }) => (
-                       <FormItem><FormLabel>Telefon</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
-                     )} />
-                   </div>
-                 )}
-                 {isReceptionist && (
-                   <FormField control={form.control} name="phone" render={({ field }) => (
-                    <FormItem><FormLabel>Telefon</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
-                  )} />
-                 )}
-                <DialogFooter>
-                  <Button type="submit" disabled={createStudent.isPending || updateStudent.isPending}>Saqlash</Button>
-                </DialogFooter>
-              </form>
-            </Form>
-          </DialogContent>
-        </Dialog>
+                  <DialogFooter>
+                    <Button type="submit" disabled={createStudent.isPending || updateStudent.isPending}>Saqlash</Button>
+                  </DialogFooter>
+                </form>
+              </Form>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
       <Card>
@@ -275,11 +364,9 @@ export default function AdminStudentsPage() {
                           <Button variant="ghost" size="icon" onClick={() => handleEdit(student)}>
                             <Edit2 className="h-4 w-4" />
                           </Button>
-                          {!isReceptionist && (
-                            <Button variant="ghost" size="icon" className="text-destructive" onClick={() => handleDelete(student.id)}>
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          )}
+                          <Button variant="ghost" size="icon" className="text-destructive" onClick={() => handleDelete(student.id)}>
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
                         </div>
                       </TableCell>
                     </TableRow>

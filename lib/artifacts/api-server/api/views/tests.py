@@ -1,5 +1,6 @@
- 
- 
+
+
+
 import json
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
@@ -7,17 +8,22 @@ from django.db import connection
 from django.http import HttpResponse
 from api.utils import require_auth, require_role, log_action, fetchall_dict, json_response
 from api import ai
+from api import spreadsheet
 from api.ai import generate_lesson_quiz
- 
- 
+
+
 def test_base_query(where="", params=None):
     sql = """
         SELECT t.id, t.group_id, g.name as group_name,
                t.subject_id, s.name as subject_name,
-               t.teacher_id, t.title, t.questions, t.created_at
+               t.teacher_id, tu.first_name as teacher_first_name,
+               tu.last_name as teacher_last_name,
+               t.title, t.questions, t.created_at
         FROM tests t
         LEFT JOIN groups g ON g.id=t.group_id
         LEFT JOIN subjects s ON s.id=t.subject_id
+        LEFT JOIN teachers te ON te.id=t.teacher_id
+        LEFT JOIN users tu ON tu.id=te.user_id
     """
     if where:
         sql += " WHERE " + where
@@ -25,8 +31,131 @@ def test_base_query(where="", params=None):
     with connection.cursor() as cursor:
         cursor.execute(sql, params or [])
         return fetchall_dict(cursor)
- 
- 
+
+
+def _load_questions(raw):
+    """jsonb ustuni psycopg orqali ba'zan matn sifatida qaytadi."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:
+            return []
+    return raw if isinstance(raw, list) else []
+
+
+def _teacher_name(row):
+    if row.get("teacher_first_name"):
+        return f"{row['teacher_first_name']} {row['teacher_last_name']}"
+    return None
+
+
+def _serialize_test(row, include_questions=True):
+    questions = _load_questions(row["questions"])
+    data = {
+        "id": row["id"], "groupId": row["group_id"], "groupName": row["group_name"],
+        "subjectId": row["subject_id"], "subjectName": row["subject_name"],
+        "teacherId": row["teacher_id"], "teacherName": _teacher_name(row),
+        "title": row["title"], "createdAt": row["created_at"],
+    }
+    if include_questions:
+        data["questions"] = questions
+    else:
+        data["questionCount"] = len(questions)
+    return data
+
+
+def _clean_questions(raw):
+    """Savollarni tekshirib, to'g'ri formatga keltiradi."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:
+            return []
+    if not isinstance(raw, list):
+        return []
+
+    cleaned = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("question") or "").strip()
+        if not text:
+            continue
+        options = item.get("options") or []
+        if isinstance(options, dict):
+            options = [options.get(k, "") for k in ("A", "B", "C", "D")]
+        options = [str(o or "").strip() for o in options][:4]
+        while len(options) < 4:
+            options.append("")
+        if not any(options):
+            continue
+        try:
+            correct = int(item.get("correctIndex", 0) or 0)
+        except (TypeError, ValueError):
+            correct = 0
+        correct = max(0, min(correct, 3))
+        cleaned.append({"question": text, "options": options, "correctIndex": correct})
+    return cleaned
+
+
+def resolve_teacher_id(request, body):
+    """Test muallifini aniqlaydi.
+
+    `tests.teacher_id` ustuni NOT NULL, shuning uchun o'qituvchi
+    ko'rsatilmagan bo'lsa ham mavjud o'qituvchini topamiz: avval so'rov
+    yuborgan o'qituvchi, keyin guruhning mas'ul o'qituvchisi, oxirida
+    bazadagi birinchi o'qituvchi.
+    """
+    with connection.cursor() as cursor:
+        raw_id = body.get("teacherId")
+        if raw_id:
+            try:
+                cursor.execute("SELECT id FROM teachers WHERE id=%s", [int(raw_id)])
+                found = cursor.fetchone()
+                if found:
+                    return found[0]
+            except (TypeError, ValueError):
+                pass
+
+        if request.user_obj and request.user_obj.get("role") == "teacher":
+            cursor.execute("SELECT id FROM teachers WHERE user_id=%s", [request.user_obj["id"]])
+            found = cursor.fetchone()
+            if found:
+                return found[0]
+
+        group_id = body.get("groupId")
+        if group_id:
+            try:
+                cursor.execute("SELECT teacher_id FROM groups WHERE id=%s", [int(group_id)])
+                found = cursor.fetchone()
+                if found and found[0]:
+                    cursor.execute("SELECT id FROM teachers WHERE id=%s", [found[0]])
+                    if cursor.fetchone():
+                        return found[0]
+            except (TypeError, ValueError):
+                pass
+
+        cursor.execute("SELECT id FROM teachers ORDER BY id LIMIT 1")
+        found = cursor.fetchone()
+        return found[0] if found else None
+
+
+def resolve_subject_id(body):
+    subject_id = body.get("subjectId")
+    if subject_id:
+        return subject_id
+    group_id = body.get("groupId")
+    if not group_id:
+        return None
+    with connection.cursor() as cursor:
+        try:
+            cursor.execute("SELECT subject_id FROM groups WHERE id=%s", [int(group_id)])
+            found = cursor.fetchone()
+            return found[0] if found else None
+        except (TypeError, ValueError):
+            return None
+
+
 @csrf_exempt
 @require_http_methods(["GET"])
 @require_auth
@@ -36,20 +165,15 @@ def list_tests(request):
     if request.GET.get("groupId"):
         conditions.append("t.group_id=%s")
         params.append(int(request.GET["groupId"]))
+    if request.GET.get("subjectId"):
+        conditions.append("t.subject_id=%s")
+        params.append(int(request.GET["subjectId"]))
     where = " AND ".join(conditions)
     rows = test_base_query(where, params)
-    return json_response([
-        {
-            "id": r["id"], "groupId": r["group_id"], "groupName": r["group_name"],
-            "subjectId": r["subject_id"], "subjectName": r["subject_name"],
-            "teacherId": r["teacher_id"], "title": r["title"],
-            "questionCount": len(r["questions"]) if isinstance(r["questions"], list) else 0,
-            "createdAt": r["created_at"],
-        }
-        for r in rows
-    ])
- 
- 
+    # Barcha rollar uchun barcha testlar ko'rinadi — testlar bo'limi umumiy.
+    return json_response([_serialize_test(r, include_questions=False) for r in rows])
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 @require_auth
@@ -59,30 +183,38 @@ def create_test(request):
         body = json.loads(request.body)
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
- 
-    for f in ["groupId", "teacherId", "title", "questions"]:
-        if not body.get(f):
-            return json_response({"error": f"{f} majburiy"}, 400)
- 
+
+    if not body.get("groupId"):
+        return json_response({"error": "groupId majburiy"}, 400)
+    if not str(body.get("title") or "").strip():
+        return json_response({"error": "title majburiy"}, 400)
+
+    questions = _clean_questions(body.get("questions"))
+    if not questions:
+        return json_response({"error": "Kamida bitta to'liq savol kiritilishi kerak"}, 400)
+
+    teacher_id = resolve_teacher_id(request, body)
+    if not teacher_id:
+        return json_response(
+            {"error": "O'qituvchi topilmadi. Avval o'qituvchi qo'shing yoki guruhga o'qituvchi biriktiring."},
+            400,
+        )
+
+    subject_id = resolve_subject_id(body)
     with connection.cursor() as cursor:
         cursor.execute(
             """INSERT INTO tests (group_id, subject_id, teacher_id, title, questions)
                VALUES (%s,%s,%s,%s,%s::jsonb) RETURNING id""",
-            [body["groupId"], body.get("subjectId"), body["teacherId"],
-             body["title"], json.dumps(body["questions"])],
+            [body["groupId"], subject_id, teacher_id,
+             str(body["title"]).strip(), json.dumps(questions)],
         )
         test_id = cursor.fetchone()[0]
- 
-    log_action(request, "create_test", body["title"])
+
+    log_action(request, "create_test", f"{body['title']} ({len(questions)} ta savol)")
     rows = test_base_query("t.id=%s", [test_id])
-    r = rows[0]
-    return json_response({
-        "id": r["id"], "groupId": r["group_id"], "subjectId": r["subject_id"],
-        "teacherId": r["teacher_id"], "title": r["title"],
-        "questions": r["questions"], "createdAt": r["created_at"],
-    }, 201)
- 
- 
+    return json_response(_serialize_test(rows[0]), 201)
+
+
 @csrf_exempt
 @require_http_methods(["GET"])
 @require_auth
@@ -90,14 +222,9 @@ def get_test(request, pk):
     rows = test_base_query("t.id=%s", [pk])
     if not rows:
         return json_response({"error": "Test not found"}, 404)
-    r = rows[0]
-    return json_response({
-        "id": r["id"], "groupId": r["group_id"], "subjectId": r["subject_id"],
-        "teacherId": r["teacher_id"], "title": r["title"],
-        "questions": r["questions"], "createdAt": r["created_at"],
-    })
- 
- 
+    return json_response(_serialize_test(rows[0]))
+
+
 @csrf_exempt
 @require_http_methods(["PATCH"])
 @require_auth
@@ -107,22 +234,25 @@ def update_test(request, pk):
         body = json.loads(request.body)
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
- 
+
     updates = {}
     if "title" in body: updates["title"] = body["title"]
     if "groupId" in body: updates["group_id"] = body["groupId"]
     if "subjectId" in body: updates["subject_id"] = body["subjectId"]
- 
+
     params = list(updates.values())
     set_parts = [f"{k}=%s" for k in updates]
- 
+
     if "questions" in body:
+        questions = _clean_questions(body["questions"])
+        if not questions:
+            return json_response({"error": "Kamida bitta to'liq savol kiritilishi kerak"}, 400)
         set_parts.append("questions=%s::jsonb")
-        params.append(json.dumps(body["questions"]))
- 
+        params.append(json.dumps(questions))
+
     if not set_parts:
         return json_response({"error": "No fields to update"}, 400)
- 
+
     set_clause = ", ".join(set_parts)
     params.append(pk)
     with connection.cursor() as cursor:
@@ -132,17 +262,12 @@ def update_test(request, pk):
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Test not found"}, 404)
- 
-    log_action(request, "update_test", str(pk))
+
+    log_action(request, "update_test", f"{body.get('title', str(pk))} tahrirlandi")
     rows = test_base_query("t.id=%s", [pk])
-    r = rows[0]
-    return json_response({
-        "id": r["id"], "groupId": r["group_id"], "subjectId": r["subject_id"],
-        "teacherId": r["teacher_id"], "title": r["title"],
-        "questions": r["questions"], "createdAt": r["created_at"],
-    })
- 
- 
+    return json_response(_serialize_test(rows[0]))
+
+
 @csrf_exempt
 @require_http_methods(["DELETE"])
 @require_auth
@@ -153,10 +278,98 @@ def delete_test(request, pk):
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Test not found"}, 404)
-    log_action(request, "delete_test", row[0])
+    log_action(request, "delete_test", f"{row[0]} o'chirildi")
     return HttpResponse(status=204)
- 
- 
+
+
+# ─── Excel / CSV orqali savollarni yuklash ──────────────────────────────
+
+CORRECT_LETTERS = {"A": 0, "B": 1, "C": 2, "D": 3}
+
+
+def _parse_correct(value, options):
+    text = str(value or "").strip()
+    if not text:
+        return 0
+    upper = text.upper()
+    if upper in CORRECT_LETTERS:
+        return CORRECT_LETTERS[upper]
+    if text in ("1", "2", "3", "4"):
+        return int(text) - 1
+    lowered = text.lower()
+    for i, option in enumerate(options):
+        if option and option.lower() == lowered:
+            return i
+    return 0
+
+
+def _row_is_header(row):
+    joined = " ".join(str(c or "").lower() for c in row)
+    return ("savol" in joined or "question" in joined) and (
+        "variant" in joined or "option" in joined or "a" in joined
+    )
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_auth
+@require_role("admin", "teacher")
+def import_test_questions(request):
+    """Excel/CSV fayldan test savollarini o'qib qaytaradi (saqlamaydi).
+
+    Kutilgan ustunlar: Savol | A | B | C | D | To'g'ri javob.
+    Sarlavha qatori bo'lsa avtomatik o'tkazib yuboriladi.
+    """
+    upload = request.FILES.get("file")
+    if not upload:
+        return json_response({"error": "Fayl yuklanmadi"}, 400)
+
+    try:
+        table = spreadsheet.read_table(upload)
+    except Exception as e:
+        return json_response({"error": f"Faylni o'qishda xatolik: {str(e)}"}, 400)
+
+    if not table:
+        return json_response({"error": "Fayl bo'sh yoki format qo'llab-quvvatlanmaydi"}, 400)
+
+    start = 1 if _row_is_header(table[0]) else 0
+    questions = []
+    errors = []
+    for line_no, row in enumerate(table[start:], start=start + 1):
+        cells = [str(c or "").strip() for c in row]
+        if not any(cells):
+            continue
+        if len(cells) < 2:
+            errors.append(f"{line_no}-qator: kamida savol va bitta variant kerak")
+            continue
+        question = cells[0]
+        if not question:
+            continue
+        options = cells[1:5]
+        while len(options) < 4:
+            options.append("")
+        correct_raw = cells[5] if len(cells) > 5 else ""
+        correct = _parse_correct(correct_raw, options)
+        questions.append({
+            "question": question,
+            "options": options,
+            "correctIndex": correct,
+        })
+
+    if not questions:
+        return json_response(
+            {"error": "Fayldan savollar topilmadi. Namuna: Savol | A | B | C | D | To'g'ri javob"},
+            400,
+        )
+
+    log_action(request, "import_test_questions", f"{len(questions)} ta savol fayldan o'qildi")
+    return json_response({
+        "questions": questions,
+        "count": len(questions),
+        "errors": errors[:20],
+    })
+
+
 @csrf_exempt
 @require_http_methods(["GET"])
 @require_auth
@@ -167,13 +380,13 @@ def take_test(request, pk):
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Test not found"}, 404)
- 
+
     # Check already submitted
     with connection.cursor() as cursor:
         cursor.execute("SELECT id FROM students WHERE user_id=%s", [request.user_obj["id"]])
         sr = cursor.fetchone()
     student_id = sr[0] if sr else None
- 
+
     if student_id:
         with connection.cursor() as cursor:
             cursor.execute(
@@ -183,16 +396,21 @@ def take_test(request, pk):
             existing = cursor.fetchone()
         if existing:
             return json_response({"error": "Test allaqachon topshirilgan"}, 409)
- 
+
     # Return questions without correct answers
     questions = row[2] if row[2] else []
+    if isinstance(questions, str):
+        try:
+            questions = json.loads(questions)
+        except Exception:
+            questions = []
     sanitized = [
-        {"question": q["question"], "options": q["options"]}
+        {"question": q["question"], "options": q.get("options", [])}
         for q in questions
     ]
     return json_response({"id": row[0], "title": row[1], "questions": sanitized})
- 
- 
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 @require_auth
@@ -202,28 +420,33 @@ def submit_test(request, pk):
         body = json.loads(request.body)
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
- 
+
     answers = body.get("answers", [])
     with connection.cursor() as cursor:
         cursor.execute("SELECT questions FROM tests WHERE id=%s", [pk])
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Test not found"}, 404)
- 
+
     questions = row[0] or []
+    if isinstance(questions, str):
+        try:
+            questions = json.loads(questions)
+        except Exception:
+            questions = []
     score = sum(
         1 for i, q in enumerate(questions)
-        if i < len(answers) and answers[i] == q.get("correctIndex")
+        if i < len(answers) and int(answers[i] or -1) == q.get("correctIndex")
     )
- 
+
     with connection.cursor() as cursor:
         cursor.execute("SELECT id FROM students WHERE user_id=%s", [request.user_obj["id"]])
         sr = cursor.fetchone()
     student_id = body.get("studentId") or (sr[0] if sr else None)
- 
+
     if not student_id:
         return json_response({"error": "studentId topilmadi"}, 400)
- 
+
     with connection.cursor() as cursor:
         cursor.execute(
             """INSERT INTO test_submissions (test_id, student_id, answers, score, submitted_at)
@@ -233,14 +456,14 @@ def submit_test(request, pk):
             [pk, student_id, json.dumps(answers), score],
         )
         row = cursor.fetchone()
- 
+
     if not row:
         return json_response({"error": "Test allaqachon topshirilgan"}, 409)
- 
+
     log_action(request, "submit_test", f"test {pk} score={score}")
     return json_response({"testId": pk, "studentId": student_id, "score": score}, 201)
- 
- 
+
+
 @csrf_exempt
 @require_http_methods(["GET"])
 @require_auth
@@ -263,8 +486,8 @@ def test_submissions(request, pk):
         }
         for r in rows
     ])
- 
- 
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 @require_auth
@@ -276,18 +499,18 @@ def generate_test_ai(request):
         body = json.loads(request.body)
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
- 
+
     title = (body.get("title") or "").strip()
     if not title:
         return json_response({"error": "title majburiy"}, 400)
- 
+
     num_questions = body.get("questionCount") or body.get("numQuestions") or 10
     try:
         num_questions = int(num_questions)
     except (TypeError, ValueError):
         num_questions = 10
     num_questions = max(1, min(num_questions, 20))
- 
+
     # Foydalanuvchi kiritgan mavzular — frontend "topics" (massiv yoki matn)
     # yoki "topic" nomi bilan yuborishi mumkin, ikkalasini ham qo'llab-quvvatlaymiz.
     raw_topics = body.get("topics") or body.get("topic") or ""
@@ -295,7 +518,7 @@ def generate_test_ai(request):
         topics = ", ".join(str(t).strip() for t in raw_topics if str(t).strip())
     else:
         topics = str(raw_topics).strip()
- 
+
     questions = generate_lesson_quiz(
         title, body.get("textContent", ""), num_questions, topics=topics
     )
@@ -313,5 +536,5 @@ def generate_test_ai(request):
         else:
             msg = "AI savol generatsiya qila olmadi. Qayta urinib ko'ring."
         return json_response({"error": msg, "detail": err.get("message")}, 502)
- 
+
     return json_response({"questions": questions})

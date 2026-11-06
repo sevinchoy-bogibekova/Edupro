@@ -1,14 +1,17 @@
 import { useListPayments } from "@workspace/api-client-react";
 import { useAuth } from "@/components/auth-provider";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { CreditCard, CheckCircle2, Clock, AlertCircle } from "lucide-react";
+import { CreditCard, CheckCircle2, Clock, AlertCircle, ShieldOff, CalendarClock } from "lucide-react";
 import { format } from "date-fns";
 import { Progress } from "@/components/ui/progress";
+import { formatMonth, paidAmountOf, remainingOf } from "@/lib/payment-utils";
 
 const statusConfig: Record<string, { label: string; className: string; icon: React.ElementType }> = {
-  paid:    { label: "To'landi",         className: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",     icon: CheckCircle2 },
-  unpaid:  { label: "To'lanmagan",      className: "bg-destructive/10 text-destructive",                                       icon: AlertCircle  },
-  partial: { label: "Qisman to'landi",  className: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-500", icon: Clock        },
+  paid:     { label: "To'landi",                 className: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",       icon: CheckCircle2 },
+  unpaid:   { label: "To'lanmagan",              className: "bg-destructive/10 text-destructive",                                         icon: AlertCircle  },
+  partial:  { label: "Qisman to'landi",          className: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-500",   icon: Clock        },
+  exempt:   { label: "Bu oyda to'lov shart emas", className: "bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-300",      icon: ShieldOff    },
+  deferred: { label: "1 oy qarzdor qoldi",        className: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",           icon: CalendarClock },
 };
 
 function formatMoney(amount: number | null | undefined) {
@@ -23,8 +26,8 @@ export default function StudentPaymentPage() {
   );
 
   const totalAmount   = payments.reduce((s, p) => s + (p.amount ?? 0), 0);
-  const paidAmount    = payments.reduce((s, p) => s + (p.paidAmount ?? 0), 0);
-  const remaining     = totalAmount - paidAmount;
+  const paidAmount    = payments.reduce((s, p) => s + paidAmountOf(p as any), 0);
+  const remaining     = Math.max(totalAmount - paidAmount, 0);
   const progressPct   = totalAmount > 0 ? Math.round((paidAmount / totalAmount) * 100) : 0;
 
   return (
@@ -84,6 +87,8 @@ export default function StudentPaymentPage() {
               {payments.map((p) => {
                 const cfg = statusConfig[p.status] ?? statusConfig.unpaid;
                 const Icon = cfg.icon;
+                const paid = paidAmountOf(p as any);
+                const rem = remainingOf(p as any);
                 return (
                   <div key={p.id} className="flex items-center justify-between p-4 rounded-lg border bg-card">
                     <div className="flex items-center gap-3">
@@ -91,7 +96,7 @@ export default function StudentPaymentPage() {
                         <CreditCard className="h-4 w-4 text-primary" />
                       </div>
                       <div>
-                        <p className="font-medium text-sm">{p.month}</p>
+                        <p className="font-medium text-sm">{formatMonth(p.month)}</p>
                         {p.paidDate && (
                           <p className="text-xs text-muted-foreground">
                             {format(new Date(p.paidDate), "dd.MM.yyyy")}
@@ -101,8 +106,11 @@ export default function StudentPaymentPage() {
                     </div>
                     <div className="flex items-center gap-3">
                       <div className="text-right">
-                        <p className="font-semibold text-sm">{formatMoney(p.paidAmount ?? p.amount)} so'm</p>
-                        {p.paidAmount != null && p.paidAmount < p.amount && (
+                        <p className="font-semibold text-sm">{formatMoney(paid)} so'm</p>
+                        {rem > 0 && ["unpaid", "partial"].includes(p.status) && (
+                          <p className="text-xs text-destructive">qoldiq: {formatMoney(rem)} so'm</p>
+                        )}
+                        {p.amount > 0 && (
                           <p className="text-xs text-muted-foreground">/ {formatMoney(p.amount)} so'm</p>
                         )}
                       </div>

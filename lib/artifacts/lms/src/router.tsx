@@ -19,6 +19,7 @@ import AdminUsersPage from "./pages/admin/users";
 import AdminMeetingsPage from "./pages/admin/meetings";
 import AdminExamsPage from "./pages/admin/exams";
 import AdminComplaintsPage from "./pages/admin/complaints";
+import AdminAuditPage from "./pages/admin/audit";
 
 import TeacherDashboardPage from "./pages/teacher/dashboard";
 import TeacherHomeworkPage from "./pages/teacher/homework";
@@ -129,6 +130,9 @@ export function Router() {
             </Route>
             <Route path="/admin/tests">
               <ProtectedRoute path="/admin/tests" component={AdminTestsPage} allowedRoles={["admin"]} />
+            </Route>
+            <Route path="/admin/audit">
+              <ProtectedRoute path="/admin/audit" component={AdminAuditPage} allowedRoles={["admin"]} />
             </Route>
 
             {/* Reception desk routes */}

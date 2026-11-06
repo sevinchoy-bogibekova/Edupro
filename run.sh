@@ -4,15 +4,22 @@
 # Django backend which serves both the API (/api/...) and the built SPA.
 #
 # Usage:
-#   bash run.sh            # build frontend + start server on :5000
-#   bash run.sh --no-build  # skip the frontend build (use existing dist)
+#   bash run.sh               # build frontend + start server on :5000
+#   bash run.sh --no-build    # skip the frontend build (use existing dist)
+#   bash run.sh --push-db     # also apply DB schema changes (drizzle push)
+#
+# Eslatma: baza sxemasi (drizzle push) sukut bo'yicha ishga tushmaydi, chunki u
+# mavjud jadval ma'lumotlarini o'chirish haqida interaktiv savol berishi mumkin.
+# Sxemani yangilash kerak bo'lsa, ataylab --push-db bilan ishga tushiring.
 set -e
  
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PORT="${PORT:-5000}"
 BUILD=true
+PUSH_DB=false
 for arg in "$@"; do
   [[ "$arg" == "--no-build" ]] && BUILD=false
+  [[ "$arg" == "--push-db" ]] && PUSH_DB=true
 done
  
 if [ "$BUILD" = true ]; then
@@ -67,10 +74,14 @@ if [ -z "$DATABASE_URL" ]; then
   exit 1
 fi
  
-# Apply database schema (idempotent — safe to run on every start)
-echo "→ Applying database schema (Drizzle push)..."
-cd "$ROOT_DIR"
-pnpm --filter @workspace/db push
+# Apply database schema (ixtiyoriy: faqat --push-db berilganda)
+if [ "$PUSH_DB" = true ]; then
+  echo "→ Applying database schema (Drizzle push)..."
+  cd "$ROOT_DIR"
+  pnpm --filter @workspace/db push
+else
+  echo "→ DB schema push o'tkazib yuborildi (kerak bo'lsa: bash run.sh --push-db)"
+fi
  
 # Apply Django's built-in migrations (auth, contenttypes, sessions — idempotent)
 cd "$ROOT_DIR/lib/artifacts/api-server"

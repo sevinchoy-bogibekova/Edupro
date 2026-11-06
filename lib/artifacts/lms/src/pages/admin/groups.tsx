@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useListGroups, useCreateGroup, useUpdateGroup, useListTeachers, useListSubjects, getListGroupsQueryKey } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { Plus, Edit2, Trash2, Users, Clock, Wifi, MapPin, BookOpen, CheckCircle2, Copy, Check } from "lucide-react";
+import { Plus, Edit2, Trash2, Users, Clock, Wifi, MapPin, BookOpen, CheckCircle2, Copy, Check, Eye } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cleanPayload } from "@/lib/form-utils";
 import { format, parseISO } from "date-fns";
@@ -86,6 +86,13 @@ export default function AdminGroupsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [credentialsDialog, setCredentialsDialog] = useState<{ groupName: string; credentials: Credential[] } | null>(null);
   const [copiedRow, setCopiedRow] = useState<number | null>(null);
+  const [studentsGroupId, setStudentsGroupId] = useState<number | null>(null);
+
+  const { data: groupDetail, isLoading: groupDetailLoading } = useQuery<any>({
+    queryKey: ["group-detail", studentsGroupId],
+    queryFn: () => apiFetch(`/groups/${studentsGroupId}`).then((r) => r.json()),
+    enabled: studentsGroupId !== null,
+  });
 
   const [selectedDays, setSelectedDays] = useState<string[]>([]);
   const [transferDialog, setTransferDialog] = useState<{ id: number; groupName: string; blockers: Record<string, number>; subjectId: number | null } | null>(null);
@@ -419,11 +426,15 @@ export default function AdminGroupsPage() {
                          ) : (
                            <div className="flex flex-col items-start gap-1">
                              <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700">Nofaol</span>
-                             {group.studentCount >= 5 && (
-                               <Button size="sm" variant="outline" disabled={activatingId === group.id} onClick={() => activateGroup(group.id)}>
-                                 {activatingId === group.id ? "..." : "Faollashtirish"}
-                               </Button>
-                             )}
+                             <Button
+                               size="sm"
+                               variant="outline"
+                               disabled={activatingId === group.id || group.studentCount === 0}
+                               title={group.studentCount === 0 ? "Avval guruhga o'quvchi qo'shing" : undefined}
+                               onClick={() => activateGroup(group.id)}
+                             >
+                               {activatingId === group.id ? "..." : "Faollashtirish"}
+                             </Button>
                            </div>
                          )}
                        </TableCell>
@@ -432,6 +443,9 @@ export default function AdminGroupsPage() {
                       </TableCell>
                        <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
+                           <Button variant="ghost" size="icon" title="O'quvchilarni ko'rish" onClick={() => setStudentsGroupId(group.id)}>
+                             <Eye className="h-4 w-4" />
+                           </Button>
                            {!isReceptionist && (
                              <>
                                <Button variant="ghost" size="icon" onClick={() => handleEdit(group)}>
@@ -550,6 +564,44 @@ export default function AdminGroupsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* ── Group students dialog ── */}
+      <Dialog open={studentsGroupId !== null} onOpenChange={(open) => { if (!open) setStudentsGroupId(null); }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{groupDetail?.name || "Guruh"} — o'quvchilar</DialogTitle>
+          </DialogHeader>
+          <div className="rounded-md border max-h-[60vh] overflow-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>#</TableHead>
+                  <TableHead>O'quvchi</TableHead>
+                  <TableHead>Login</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {groupDetailLoading ? (
+                  <TableRow><TableCell colSpan={3} className="py-8 text-center text-muted-foreground">Yuklanmoqda...</TableCell></TableRow>
+                ) : !groupDetail?.students?.length ? (
+                  <TableRow><TableCell colSpan={3} className="py-8 text-center text-muted-foreground">Bu guruhda o'quvchilar yo'q.</TableCell></TableRow>
+                ) : (
+                  groupDetail.students.map((s: any, i: number) => (
+                    <TableRow key={s.id}>
+                      <TableCell className="text-muted-foreground">{i + 1}</TableCell>
+                      <TableCell className="font-medium">{s.firstName} {s.lastName}</TableCell>
+                      <TableCell className="font-mono text-sm">{s.username || "—"}</TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <DialogFooter>
+            <Button onClick={() => setStudentsGroupId(null)}>Yopish</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { Link } from "wouter";
+import { paidAmountOf } from "@/lib/payment-utils";
 
 // Circular progress ring component
 function ProgressRing({
@@ -77,7 +78,7 @@ export default function StudentDashboardPage() {
 
   const earnedAchievements = achievements?.filter((a) => a.earned) ?? [];
 
-  const totalPaid   = payments.reduce((s, p) => s + (p.paidAmount ?? 0), 0);
+  const totalPaid   = payments.reduce((s, p) => s + paidAmountOf(p as any), 0);
   const totalAmount = payments.reduce((s, p) => s + (p.amount ?? 0), 0);
   const isFullyPaid = totalAmount > 0 && totalPaid >= totalAmount;
 

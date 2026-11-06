@@ -18,7 +18,7 @@ import {
 } from "./ui/sidebar";
 import { 
   BookOpen, Users, UserSquare, Calendar, CreditCard, ClipboardList, 
-  LayoutDashboard, LogOut, Moon, Sun, Bell, Award, Newspaper, MessageSquare, BookMarked, CheckSquare, Shield, User, Trophy, CalendarDays, Monitor, ChevronDown, ChevronRight
+  LayoutDashboard, LogOut, Moon, Sun, Bell, Award, Newspaper, MessageSquare, BookMarked, CheckSquare, Shield, User, Trophy, CalendarDays, Monitor, ChevronDown, ChevronRight, History
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -52,6 +52,7 @@ const roleNavigation = {
     { title: "Shikoyatlar", href: "/admin/complaints", icon: MessageSquare },
     { title: "Kurslar", href: "/admin/courses", icon: BookOpen },
     { title: "Foydalanuvchilar", href: "/admin/users", icon: Shield },
+    { title: "Amallar tarixi", href: "/admin/audit", icon: History },
     { title: "Profil", href: "/profile", icon: User },
   ],
   teacher: [

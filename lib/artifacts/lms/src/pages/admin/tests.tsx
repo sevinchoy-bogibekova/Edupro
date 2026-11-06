@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Plus, Trash2, CheckSquare, HelpCircle, Sparkles, Loader2,
-  Edit2, RotateCcw, ChevronDown, ChevronUp,
+  Edit2, RotateCcw, ChevronDown, ChevronUp, Upload, Printer,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
@@ -20,6 +20,43 @@ import { useAuth } from "@/components/auth-provider";
 
 function apiFetch(path: string, opts?: RequestInit) {
   return fetch(`/api${path}`, { credentials: "include", headers: { "Content-Type": "application/json" }, ...opts });
+}
+
+/** Testni chop etish uchun alohida oynada ochadi. */
+async function printTest(testId: number, title: string) {
+  const res = await apiFetch(`/tests/${testId}`);
+  if (!res.ok) return;
+  const test = await res.json();
+  const questions = Array.isArray(test.questions) ? test.questions : [];
+  const letters = ["A", "B", "C", "D"];
+  const html = `<!doctype html><html><head><meta charset="utf-8" />
+    <title>${title}</title>
+    <style>
+      body { font-family: Arial, sans-serif; padding: 24px; color: #111; }
+      h1 { font-size: 20px; margin-bottom: 4px; }
+      .meta { color: #555; font-size: 13px; margin-bottom: 18px; }
+      .q { margin-bottom: 14px; page-break-inside: avoid; }
+      .q p { margin: 0 0 4px; font-weight: 600; }
+      .opt { margin-left: 18px; font-size: 13px; }
+      .name { margin-bottom: 16px; font-size: 13px; }
+      @media print { body { padding: 0; } }
+    </style></head><body>
+    <h1>${title}</h1>
+    <div class="meta">Guruh: ${test.groupName || "—"} • Fan: ${test.subjectName || "—"} • Savollar: ${questions.length} ta</div>
+    <div class="name">F.I.SH: _______________________________ &nbsp;&nbsp; Sana: ____________</div>
+    ${questions.map((q: any, i: number) => `
+      <div class="q">
+        <p>${i + 1}. ${q.question}</p>
+        ${(q.options || []).map((o: string, oi: number) => `<div class="opt">${letters[oi] || ""}) ${o}</div>`).join("")}
+      </div>`).join("")}
+    </body></html>`;
+  const win = window.open("", "_blank", "width=800,height=900");
+  if (!win) return;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 250);
 }
 
 function useAllTests() {
@@ -78,21 +115,18 @@ function AiGenerationPanel({ groups, subjects, teachers, isAdmin, fixedTeacherId
       toast({ title: "Guruh va fanni tanlang", variant: "destructive" });
       return;
     }
-    if (!teacherId) {
-      toast({ title: "O'qituvchini tanlang", variant: "destructive" });
-      return;
-    }
     setSaving(true);
     try {
+      const payload: any = {
+        title: title.trim(),
+        groupId: parseInt(groupId),
+        subjectId: parseInt(subjectId),
+        questions: generatedQuestions,
+      };
+      if (teacherId) payload.teacherId = parseInt(teacherId);
       const r = await apiFetch("/tests", {
         method: "POST",
-        body: JSON.stringify({
-          title: title.trim(),
-          groupId: parseInt(groupId),
-          subjectId: parseInt(subjectId),
-          teacherId: parseInt(teacherId),
-          questions: generatedQuestions,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!r.ok) throw new Error("Saqlashda xatolik");
       toast({ title: "✅ Test saqlandi!" });
@@ -125,15 +159,15 @@ function AiGenerationPanel({ groups, subjects, teachers, isAdmin, fixedTeacherId
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>Savollar soni (10–100)</Label>
+              <Label>Savollar soni (1–100)</Label>
               <div className="flex gap-2 mt-1">
                 <Input
                   type="number"
-                  min={10}
+                  min={1}
                   max={100}
                   value={questionCount}
                   onChange={(e) => {
-                    const v = Math.min(100, Math.max(10, parseInt(e.target.value) || 10));
+                    const v = Math.min(100, Math.max(1, parseInt(e.target.value) || 1));
                     setQuestionCount(String(v));
                   }}
                   className="w-24"
@@ -141,7 +175,7 @@ function AiGenerationPanel({ groups, subjects, teachers, isAdmin, fixedTeacherId
                 <Select value={questionCount} onValueChange={setQuestionCount}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {[10, 20, 30, 40, 50, 60, 70, 80, 100].map((n) => (
+                    {[1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 100].map((n) => (
                       <SelectItem key={n} value={String(n)}>{n} ta</SelectItem>
                     ))}
                   </SelectContent>
@@ -203,7 +237,7 @@ function AiGenerationPanel({ groups, subjects, teachers, isAdmin, fixedTeacherId
             </div>
             {isAdmin && (
               <div className="col-span-2">
-                <Label>O'qituvchi *</Label>
+                <Label>O'qituvchi (ixtiyoriy)</Label>
                 <Select value={teacherId} onValueChange={setTeacherId}>
                   <SelectTrigger className="mt-1"><SelectValue placeholder="O'qituvchi tanlang" /></SelectTrigger>
                   <SelectContent>
@@ -238,6 +272,7 @@ function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherI
   const [questions, setQuestions] = useState([{ question: "", options: ["", "", "", ""], correctIndex: 0 }]);
   const [bulkCount, setBulkCount] = useState("10");
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const addQuestion = () => setQuestions((q) => [...q, { question: "", options: ["", "", "", ""], correctIndex: 0 }]);
   const removeQuestion = (i: number) => setQuestions((q) => q.filter((_, idx) => idx !== i));
@@ -246,19 +281,45 @@ function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherI
   const updateOption = (qi: number, oi: number, val: string) =>
     setQuestions((q) => q.map((item, idx) => idx === qi ? { ...item, options: item.options.map((o, j) => j === oi ? val : o) } : item));
   const generateBulk = () => {
-    const n = Math.min(100, Math.max(10, parseInt(bulkCount) || 10));
+    const n = Math.min(100, Math.max(1, parseInt(bulkCount) || 10));
     setQuestions(Array.from({ length: n }, () => ({ question: "", options: ["", "", "", ""], correctIndex: 0 })));
   };
 
+  const importFile = async (file: File) => {
+    setImporting(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const r = await fetch("/api/tests/import-questions", { method: "POST", credentials: "include", body: fd });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || "Faylni o'qib bo'lmadi");
+      if (data.questions?.length) {
+        setQuestions(data.questions);
+        toast({ title: `✅ ${data.questions.length} ta savol fayldan yuklandi` });
+      }
+    } catch (err: any) {
+      toast({ title: "Xatolik", description: err?.message || "Import xatoligi", variant: "destructive" });
+    }
+    setImporting(false);
+  };
+
   const save = async () => {
-    if (!title.trim() || !groupId || !subjectId || !teacherId) { toast({ title: "Barcha maydonlarni to'ldiring", variant: "destructive" }); return; }
-    if (questions.length < 10) { toast({ title: "Kamida 10 ta savol kiriting", variant: "destructive" }); return; }
+    if (!title.trim() || !groupId || !subjectId) { toast({ title: "Barcha maydonlarni to'ldiring", variant: "destructive" }); return; }
+    const filled = questions.filter((q) => q.question.trim() && q.options.some((o) => o.trim()));
+    if (!filled.length) { toast({ title: "Kamida bitta savol kiriting", variant: "destructive" }); return; }
     setSaving(true);
     try {
-      const r = await apiFetch("/tests", { method: "POST", body: JSON.stringify({ title: title.trim(), groupId: parseInt(groupId), subjectId: parseInt(subjectId), teacherId: parseInt(teacherId), questions }) });
-      if (!r.ok) throw new Error();
+      const payload: any = { title: title.trim(), groupId: parseInt(groupId), subjectId: parseInt(subjectId), questions: filled };
+      if (teacherId) payload.teacherId = parseInt(teacherId);
+      const r = await apiFetch("/tests", { method: "POST", body: JSON.stringify(payload) });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err?.error || "Saqlashda xatolik");
+      }
       toast({ title: "✅ Test saqlandi!" }); onCreated(); onClose();
-    } catch { toast({ title: "Xatolik", variant: "destructive" }); }
+    } catch (err: any) {
+      toast({ title: err?.message || "Xatolik", variant: "destructive" });
+    }
     setSaving(false);
   };
 
@@ -282,7 +343,7 @@ function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherI
           </div>
           {isAdmin && (
             <div className="col-span-2">
-              <Label>O'qituvchi *</Label>
+              <Label>O'qituvchi (ixtiyoriy)</Label>
               <Select value={teacherId} onValueChange={setTeacherId}>
                 <SelectTrigger className="mt-1"><SelectValue placeholder="O'qituvchi tanlang" /></SelectTrigger>
                 <SelectContent>
@@ -298,11 +359,40 @@ function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherI
         </div>
 
         <div className="space-y-3">
+          {/* Excel / CSV import */}
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-3 py-2">
+            <Upload className="h-4 w-4 text-primary" />
+            <span className="text-sm text-muted-foreground">
+              Excel/CSV fayldan savollarni yuklash
+            </span>
+            <label className="ml-auto">
+              <input
+                type="file"
+                accept=".xlsx,.csv,.tsv"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) importFile(file);
+                  e.currentTarget.value = "";
+                }}
+              />
+              <Button type="button" variant="outline" size="sm" asChild disabled={importing}>
+                <span className="cursor-pointer">
+                  {importing ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1" />}
+                  Fayl tanlash
+                </span>
+              </Button>
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Fayl ustunlari: <b>Savol | A | B | C | D | To'g'ri javob (A/B/C/D)</b>. Sarlavha qatori bo'lsa avtomatik o'tkaziladi.
+          </p>
+
           {/* Bulk generate */}
           <div className="flex items-center gap-2 bg-muted/40 rounded-lg px-3 py-2">
             <span className="text-sm text-muted-foreground">Bir vaqtda</span>
             <Input
-              type="number" min={10} max={100}
+              type="number" min={1} max={100}
               value={bulkCount}
               onChange={(e) => setBulkCount(e.target.value)}
               className="w-20 h-8"
@@ -522,6 +612,9 @@ export default function AdminTestsPage() {
                     <div className="flex items-start justify-between gap-2">
                       <CardTitle className="text-base leading-snug">{t.title}</CardTitle>
                       <div className="flex shrink-0 -mt-1 -mr-2">
+                        <Button variant="ghost" size="icon" title="Chop etish" onClick={() => printTest(t.id, t.title)}>
+                          <Printer className="h-4 w-4" />
+                        </Button>
                         <Button variant="ghost" size="icon" onClick={() => setEditTestId(t.id)}>
                           <Edit2 className="h-4 w-4" />
                         </Button>

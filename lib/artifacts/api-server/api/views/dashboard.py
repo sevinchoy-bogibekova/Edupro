@@ -83,7 +83,10 @@ def receptionist_dashboard(request):
         cursor.execute(
             """SELECT g.id, g.name, COALESCE(s.name, g.name) AS subject_name,
                       g.active, COUNT(st.id)::int AS student_count,
-                       COUNT(DISTINCT p.student_id) FILTER (WHERE p.status='paid')::int AS paid_count
+                       COUNT(DISTINCT p.student_id) FILTER (
+                         WHERE p.status='paid'
+                            OR (p.status='partial' AND COALESCE(p.paid_amount,0) >= p.amount)
+                       )::int AS paid_count
                FROM groups g
                LEFT JOIN subjects s ON s.id=g.subject_id
                LEFT JOIN students st ON st.group_id=g.id
@@ -305,7 +308,7 @@ def parent_dashboard(request):
         children.append({
             "id": c[0], "firstName": c[1], "lastName": c[2], "groupName": c[3],
             "attendanceRate": att_rate, "avgGrade": avg,
-            "lastPaymentStatus": pay[0] if pay else None,
+            "paymentStatus": pay[0] if pay else None,
         })
  
     with connection.cursor() as cursor:

@@ -7,8 +7,9 @@ from django.db import connection, transaction
 from django.db.utils import IntegrityError
 from django.http import HttpResponse
 from api.utils import require_auth, require_role, log_action, fetchall_dict, hash_password, json_response
- 
- 
+from api import spreadsheet
+
+
 def student_base_query(where="", params=None):
     sql = """
         SELECT st.id, st.user_id, u.first_name, u.last_name, u.phone, u.photo_url,
@@ -24,8 +25,8 @@ def student_base_query(where="", params=None):
     with connection.cursor() as cursor:
         cursor.execute(sql, params or [])
         return fetchall_dict(cursor)
- 
- 
+
+
 def row_to_view(row, parent_name=None):
     return {
         "id": row["id"], "userId": row["user_id"],
@@ -36,8 +37,8 @@ def row_to_view(row, parent_name=None):
         "groupId": row["group_id"], "groupName": row["group_name"],
         "parentName": parent_name,
     }
- 
- 
+
+
 def get_parent_name(parent_id):
     if not parent_id:
         return None
@@ -48,8 +49,8 @@ def get_parent_name(parent_id):
         )
         row = cursor.fetchone()
     return f"{row[0]} {row[1]}" if row else None
- 
- 
+
+
 def attendance_rate(student_id):
     with connection.cursor() as cursor:
         cursor.execute("SELECT status FROM attendance WHERE student_id=%s", [student_id])
@@ -58,8 +59,8 @@ def attendance_rate(student_id):
         return 0
     present = sum(1 for r in rows if r[0] in ("present", "late"))
     return round(present / len(rows) * 100)
- 
- 
+
+
 def avg_grade(student_id):
     with connection.cursor() as cursor:
         cursor.execute("SELECT value FROM grades WHERE student_id=%s", [student_id])
@@ -67,8 +68,29 @@ def avg_grade(student_id):
     if not rows:
         return None
     return round(sum(r[0] for r in rows) / len(rows), 1)
- 
- 
+
+
+def find_or_create_group(cursor, name, teacher_id=None, subject_id=None):
+    """Guruhni nomi bo'yicha topadi, bo'lmasa nofaol holatda yaratadi.
+
+    `groups.name` uchun bazada unique cheklov bo'lmagani uchun avval
+    qidiramiz — shunda bir xil nomli guruhlar takrorlanmaydi.
+    """
+    name = (name or "").strip()
+    if not name:
+        return None
+    cursor.execute("SELECT id FROM groups WHERE LOWER(name)=LOWER(%s) ORDER BY id LIMIT 1", [name])
+    row = cursor.fetchone()
+    if row:
+        return row[0]
+    cursor.execute(
+        """INSERT INTO groups (name, teacher_id, subject_id, active)
+           VALUES (%s,%s,%s,FALSE) RETURNING id""",
+        [name, teacher_id, subject_id],
+    )
+    return cursor.fetchone()[0]
+
+
 @csrf_exempt
 @require_http_methods(["GET"])
 @require_auth
@@ -81,7 +103,7 @@ def list_students(request):
     if request.GET.get("parentId"):
         conditions.append("st.parent_id=%s")
         params.append(int(request.GET["parentId"]))
- 
+
     where = " AND ".join(conditions)
     rows = student_base_query(where, params)
     result = []
@@ -89,8 +111,8 @@ def list_students(request):
         pname = get_parent_name(r["parent_id"])
         result.append(row_to_view(r, pname))
     return json_response(result)
- 
- 
+
+
 @csrf_exempt
 @require_http_methods(["GET"])
 @require_auth
@@ -104,8 +126,8 @@ def get_student(request, pk):
     view["avgGrade"] = avg_grade(pk)
     view["attendanceRate"] = attendance_rate(pk)
     return json_response(view)
- 
- 
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 @require_auth
@@ -115,43 +137,28 @@ def create_student(request):
         body = json.loads(request.body)
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
- 
+
     for f in ["firstName", "lastName"]:
         if not body.get(f):
             return json_response({"error": f"{f} majburiy"}, 400)
 
-    username = body.get("username")
-    password = body.get("password")
-    if request.user_obj["role"] == "receptionist":
-        # Reception staff should only need to enter the learner's details.
-        # Credentials are still created so the learner can use the LMS later.
-        if not username:
-            username = f"student_{str(body['firstName']).strip().lower()}_{str(body['lastName']).strip().lower()}_{secrets.token_hex(3)}"
-        if not password:
-            password = secrets.token_urlsafe(8)
-    elif not username or not password:
-        return json_response({"error": "username va password majburiy"}, 400)
- 
+    username = (body.get("username") or "").strip() or None
+    password = body.get("password") or None
+    if not username:
+        username = (
+            f"student_{str(body['firstName']).strip().lower()}_"
+            f"{str(body['lastName']).strip().lower()}_{secrets.token_hex(3)}"
+        )
+    if not password:
+        password = secrets.token_urlsafe(8)
+
     pw_hash = hash_password(password)
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
                 group_id = body.get("groupId")
-                if body.get("groupName") and not group_id:
-                    cursor.execute(
-                        """INSERT INTO groups (name, active)
-                           VALUES (%s, FALSE)
-                           ON CONFLICT DO NOTHING
-                           RETURNING id""",
-                        [body["groupName"].strip()],
-                    )
-                    created = cursor.fetchone()
-                    if created:
-                        group_id = created[0]
-                    else:
-                        cursor.execute("SELECT id FROM groups WHERE name=%s", [body["groupName"].strip()])
-                        existing = cursor.fetchone()
-                        group_id = existing[0] if existing else None
+                if not group_id and body.get("groupName"):
+                    group_id = find_or_create_group(cursor, body["groupName"])
                 cursor.execute(
                     """INSERT INTO users (username, password_hash, role, first_name, last_name, phone)
                        VALUES (%s,%s,'student',%s,%s,%s) RETURNING id""",
@@ -162,20 +169,24 @@ def create_student(request):
                     """INSERT INTO students (user_id, parent_id, group_id, birth_date, address)
                        VALUES (%s,%s,%s,%s,%s) RETURNING id""",
                     [user_id, body.get("parentId"), group_id,
-                     body.get("birthDate"), body.get("address")],
+                     (body.get("birthDate") or None),
+                     ((body.get("address") or "").strip() or None)],
                 )
                 student_id = cursor.fetchone()[0]
     except IntegrityError:
         return json_response({"error": "Bu username allaqachon band"}, 400)
     except Exception as e:
         return json_response({"error": f"Saqlashda xatolik: {str(e)}"}, 500)
- 
-    log_action(request, "create_student", f"{body['firstName']} {body['lastName']}")
+
+    log_action(
+        request, "create_student",
+        f"{body['firstName']} {body['lastName']} qo'shildi",
+    )
     rows = student_base_query("st.id=%s", [student_id])
     pname = get_parent_name(rows[0]["parent_id"]) if rows else None
     return json_response(row_to_view(rows[0], pname), 201)
- 
- 
+
+
 @csrf_exempt
 @require_http_methods(["PATCH"])
 @require_auth
@@ -185,25 +196,25 @@ def update_student(request, pk):
         body = json.loads(request.body)
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
- 
+
     with connection.cursor() as cursor:
         cursor.execute("SELECT user_id FROM students WHERE id=%s", [pk])
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Student not found"}, 404)
     user_id = row[0]
- 
+
     user_fields = {}
     if "firstName" in body: user_fields["first_name"] = body["firstName"]
     if "lastName" in body: user_fields["last_name"] = body["lastName"]
     if "phone" in body: user_fields["phone"] = body["phone"]
- 
+
     student_fields = {}
     if "parentId" in body: student_fields["parent_id"] = body["parentId"]
     if "groupId" in body: student_fields["group_id"] = body["groupId"]
-    if "birthDate" in body: student_fields["birth_date"] = body["birthDate"]
-    if "address" in body: student_fields["address"] = body["address"]
- 
+    if "birthDate" in body: student_fields["birth_date"] = body["birthDate"] or None
+    if "address" in body: student_fields["address"] = (body["address"] or "").strip() or None
+
     with connection.cursor() as cursor:
         if user_fields:
             set_clause = ", ".join(f"{k}=%s" for k in user_fields)
@@ -213,24 +224,33 @@ def update_student(request, pk):
             set_clause = ", ".join(f"{k}=%s" for k in student_fields)
             cursor.execute(f"UPDATE students SET {set_clause} WHERE id=%s",
                            list(student_fields.values()) + [pk])
- 
-    log_action(request, "update_student", str(pk))
+
     rows = student_base_query("st.id=%s", [pk])
+    name = f"{rows[0]['first_name']} {rows[0]['last_name']}" if rows else str(pk)
+    changed = list(set(list(user_fields) + list(student_fields)))
+    log_action(
+        request, "update_student",
+        f"{name} tahrirlandi" + (f" (maydonlar: {', '.join(changed)})" if changed else ""),
+    )
     pname = get_parent_name(rows[0]["parent_id"]) if rows else None
     return json_response(row_to_view(rows[0], pname))
- 
- 
+
+
 @csrf_exempt
 @require_http_methods(["DELETE"])
 @require_auth
-@require_role("admin")
+@require_role("admin", "receptionist")
 def delete_student(request, pk):
     with connection.cursor() as cursor:
-        cursor.execute("SELECT user_id FROM students WHERE id=%s", [pk])
+        cursor.execute(
+            """SELECT st.user_id, u.first_name, u.last_name FROM students st
+               JOIN users u ON u.id=st.user_id WHERE st.id=%s""",
+            [pk],
+        )
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Student not found"}, 404)
-    user_id = row[0]
+    user_id, first_name, last_name = row
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
@@ -244,6 +264,151 @@ def delete_student(request, pk):
             {"error": "Bu o'quvchini o'chirib bo'lmadi — kutilmagan bog'liqlik topildi."},
             400,
         )
-    log_action(request, "delete_student", str(pk))
+    log_action(request, "delete_student", f"{first_name} {last_name} o'chirildi")
     return HttpResponse(status=204)
- 
+
+
+# ─── Excel import / export ──────────────────────────────────────────────
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_auth
+@require_role("admin", "receptionist")
+def export_students(request):
+    rows = student_base_query()
+    data = [["ID", "Ism", "Familiya", "Telefon", "Guruh", "Ota-ona",
+             "Tug'ilgan sana", "Manzil", "Login"]]
+    for r in rows:
+        pname = get_parent_name(r["parent_id"])
+        data.append([
+            r["id"], r["first_name"], r["last_name"], r["phone"] or "",
+            r["group_name"] or "", pname or "", r["birth_date"] or "",
+            r["address"] or "", r["username"] or "",
+        ])
+    content = spreadsheet.rows_to_xlsx(data)
+    response = HttpResponse(
+        content,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = 'attachment; filename="oquvchilar.xlsx"'
+    return response
+
+
+def _norm(value):
+    return "".join(
+        ch for ch in str(value or "").strip().lower()
+        if ch.isalnum()
+    )
+
+
+FIRST_KEYS = {"ism", "ismi", "firstname", "first"}
+LAST_KEYS = {"familiya", "familiyasi", "lastname", "last", "surname"}
+PHONE_KEYS = {"telefon", "phone", "tel", "telefonraqam"}
+GROUP_KEYS = {"guruh", "guruhnomi", "group", "groupname", "fan", "fannomi"}
+PARENT_KEYS = {"otaona", "otaonasi", "parent", "parentname"}
+BIRTH_KEYS = {"tugilgansana", "tugilgan", "birthdate", "birthday", "dob"}
+ADDRESS_KEYS = {"manzil", "address"}
+USERNAME_KEYS = {"login", "username", "foydalanuvchinomi"}
+PASSWORD_KEYS = {"parol", "password"}
+
+
+def _build_column_map(header):
+    mapping = {}
+    for i, cell in enumerate(header):
+        key = _norm(cell)
+        if key in FIRST_KEYS: mapping["first"] = i
+        elif key in LAST_KEYS: mapping["last"] = i
+        elif key in PHONE_KEYS: mapping["phone"] = i
+        elif key in GROUP_KEYS: mapping["group"] = i
+        elif key in PARENT_KEYS: mapping["parent"] = i
+        elif key in BIRTH_KEYS: mapping["birth"] = i
+        elif key in ADDRESS_KEYS: mapping["address"] = i
+        elif key in USERNAME_KEYS: mapping["username"] = i
+        elif key in PASSWORD_KEYS: mapping["password"] = i
+    return mapping
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_auth
+@require_role("admin", "receptionist")
+def import_students(request):
+    upload = request.FILES.get("file")
+    if not upload:
+        return json_response({"error": "Fayl yuklanmadi"}, 400)
+
+    try:
+        table = spreadsheet.read_table(upload)
+    except Exception as e:
+        return json_response({"error": f"Faylni o'qishda xatolik: {str(e)}"}, 400)
+    if not table:
+        return json_response({"error": "Fayl bo'sh yoki format qo'llab-quvvatlanmaydi"}, 400)
+
+    # Sarlavha qatorini aniqlash
+    mapping = _build_column_map(table[0])
+    start = 0
+    if mapping.get("first") is not None and mapping.get("last") is not None:
+        start = 1
+    else:
+        mapping = {"first": 0, "last": 1, "phone": 2, "group": 3,
+                   "birth": 4, "address": 5, "username": 6, "password": 7}
+
+    def cell(row, key):
+        idx = mapping.get(key)
+        if idx is None or idx >= len(row):
+            return ""
+        return str(row[idx] or "").strip()
+
+    created = 0
+    errors = []
+    for line_no, row in enumerate(table[start:], start=start + 1):
+        first = cell(row, "first")
+        last = cell(row, "last")
+        if not first and not last:
+            continue
+        if not first or not last:
+            errors.append(f"{line_no}-qator: ism va familiya to'liq emas")
+            continue
+
+        username = cell(row, "username")
+        password = cell(row, "password")
+        if not username:
+            username = (
+                f"student_{first.lower()}_{last.lower()}_{secrets.token_hex(3)}"
+            )
+        if not password:
+            password = secrets.token_urlsafe(8)
+
+        try:
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    group_name = cell(row, "group")
+                    group_id = find_or_create_group(cursor, group_name) if group_name else None
+                    cursor.execute(
+                        """INSERT INTO users (username, password_hash, role, first_name, last_name, phone)
+                           VALUES (%s,%s,'student',%s,%s,%s) RETURNING id""",
+                        [username, hash_password(password), first, last, cell(row, "phone")],
+                    )
+                    user_id = cursor.fetchone()[0]
+                    birth = spreadsheet.excel_date(cell(row, "birth")) or (cell(row, "birth") or None)
+                    cursor.execute(
+                        """INSERT INTO students (user_id, group_id, birth_date, address)
+                           VALUES (%s,%s,%s,%s)""",
+                        [user_id, group_id, birth, cell(row, "address") or None],
+                    )
+            created += 1
+        except IntegrityError:
+            errors.append(f"{line_no}-qator: '{username}' login allaqachon band")
+        except Exception as e:
+            errors.append(f"{line_no}-qator: {str(e)}")
+
+    log_action(
+        request, "import_students",
+        f"{created} ta o'quvchi import qilindi" + (f", {len(errors)} xato" if errors else ""),
+    )
+    return json_response({
+        "created": created,
+        "failed": len(errors),
+        "errors": errors[:20],
+    })
