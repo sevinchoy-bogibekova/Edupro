@@ -52,18 +52,14 @@ export function useInstallApp() {
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
 
-    // APK fayl mavjudligini tekshirish (HEAD so'rovi).
-    // Diqqat: SPA fallback 404 o'rniga index.html qaytarishi mumkin,
-    // shuning uchun faqat haqiqiy binary faylni "mavjud" deb hisoblaymiz.
+    // APK fayl mavjudligini backend orqali tekshirish.
+    // (Fayl yo'q bo'lsa ham 200 qaytadi — konsolda 404 chiqmaydi.)
     let cancelled = false;
-    fetch(APK_URL, { method: "HEAD" })
-      .then((res) => {
+    fetch("/api/app/android")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
         if (cancelled) return;
-        const type = (res.headers.get("content-type") || "").toLowerCase();
-        const length = Number(res.headers.get("content-length") || 0);
-        const isHtml = type.includes("text/html");
-        const ok = res.ok && !isHtml && (length === 0 || length > 100_000);
-        setApkState(ok ? "available" : "missing");
+        setApkState(data?.available ? "available" : "missing");
       })
       .catch(() => {
         if (!cancelled) setApkState("missing");
