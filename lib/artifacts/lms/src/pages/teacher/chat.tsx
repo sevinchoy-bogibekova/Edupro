@@ -63,7 +63,7 @@ export default function TeacherChatPage() {
           value={selectedStudentUserId?.toString() ?? ""}
           onValueChange={(v) => setSelectedStudentUserId(Number(v))}
         >
-          <SelectTrigger className="w-72">
+          <SelectTrigger className="w-full sm:w-72">
             <SelectValue placeholder="O'quvchini tanlang..." />
           </SelectTrigger>
           <SelectContent>

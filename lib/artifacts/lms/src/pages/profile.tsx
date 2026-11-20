@@ -146,7 +146,7 @@ export default function ProfilePage() {
             <CardContent>
               <Form {...profileForm}>
                 <form id="profile-form" onSubmit={profileForm.handleSubmit(onProfileSubmit)} className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField
                       control={profileForm.control}
                       name="firstName"
@@ -224,7 +224,7 @@ export default function ProfilePage() {
                       </FormItem>
                     )}
                   />
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField
                       control={passwordForm.control}
                       name="newPassword"

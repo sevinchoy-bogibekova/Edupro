@@ -315,9 +315,13 @@ def _row_is_header(row):
 @require_auth
 @require_role("admin", "teacher")
 def import_test_questions(request):
-    """Excel/CSV fayldan test savollarini o'qib qaytaradi (saqlamaydi).
+    """Excel/CSV/Word fayldan test savollarini o'qib qaytaradi (saqlamaydi).
 
-    Kutilgan ustunlar: Savol | A | B | C | D | To'g'ri javob.
+    Qo'llab-quvvatlanadigan formatlar: .xlsx, .csv, .tsv, .docx (Word),
+    .txt, .md.
+    Jadval formati: Savol | A | B | C | D | To'g'ri javob.
+    Word/matn faylida: har bir savol raqam bilan boshlanadi, variantlar
+    A) B) C) D) ko'rinishida, oxirida "To'g'ri javob: A" qatori bo'ladi.
     Sarlavha qatori bo'lsa avtomatik o'tkazib yuboriladi.
     """
     upload = request.FILES.get("file")
@@ -358,7 +362,11 @@ def import_test_questions(request):
 
     if not questions:
         return json_response(
-            {"error": "Fayldan savollar topilmadi. Namuna: Savol | A | B | C | D | To'g'ri javob"},
+            {
+                "error": "Fayldan savollar topilmadi. Jadval namunasi: "
+                "Savol | A | B | C | D | To'g'ri javob. Word/matn faylida "
+                "savol raqam bilan, variantlar A) B) C) D) bilan boshlanadi.",
+            },
             400,
         )
 

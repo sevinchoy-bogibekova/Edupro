@@ -159,15 +159,15 @@ export default function StudentGroupChatPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="flex gap-4 flex-1 min-h-0" style={{ height: "calc(100vh - 220px)" }}>
+        <div className="flex flex-col gap-4 flex-1 min-h-0 md:flex-row md:h-[calc(100dvh-220px)]">
           {/* Chat list (left) */}
-          <div className="w-72 shrink-0 flex flex-col gap-2">
+          <div className="flex w-full shrink-0 gap-2 overflow-x-auto scrollbar-none pb-1 md:w-72 md:flex-col md:overflow-visible md:pb-0">
             {chats.map((chat: any) => (
               <button
                 key={chat.id}
                 onClick={() => setActiveChatId(chat.id)}
                 className={cn(
-                  "text-left rounded-xl border p-3 transition-colors hover:bg-muted/50",
+                  "text-left rounded-xl border p-3 transition-colors hover:bg-muted/50 min-w-[10rem] md:min-w-0",
                   activeChatId === chat.id ? "border-primary bg-primary/5" : "border-border"
                 )}
               >
@@ -189,7 +189,7 @@ export default function StudentGroupChatPage() {
 
           {/* Chat window (right) */}
           {activeChatId && (
-            <Card className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            <Card className="flex-1 flex flex-col min-h-0 overflow-hidden h-[calc(100dvh-22rem)] md:h-auto">
               {/* Header */}
               <CardHeader className="border-b pb-3 pt-3 shrink-0">
                 <div className="flex items-center justify-between gap-2">

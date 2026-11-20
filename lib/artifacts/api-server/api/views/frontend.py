@@ -34,6 +34,12 @@ def spa(request, path=""):
         if response is not None:
             return response
 
+        # Yuklab olinadigan fayllar va kengaytmali so'rovlar uchun index.html
+        # qaytarmaymiz — aks holda mavjud bo'lmagan APK "bor" bo'lib ko'rinadi.
+        last_segment = path.rstrip("/").rsplit("/", 1)[-1]
+        if path.startswith("downloads/") or "." in last_segment:
+            return HttpResponseNotFound("File not found")
+
     index_path = os.path.join(dist_dir, "index.html")
     if not os.path.isfile(index_path):
         return HttpResponseNotFound(

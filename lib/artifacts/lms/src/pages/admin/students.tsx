@@ -236,7 +236,7 @@ export default function AdminStudentsPage() {
               </DialogHeader>
               <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField control={form.control} name="firstName" render={({ field }) => (
                       <FormItem><FormLabel>Ismi</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                     )} />
@@ -246,7 +246,7 @@ export default function AdminStudentsPage() {
                   </div>
 
                   {!editingId && !isReceptionist && (
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <FormField control={form.control} name="username" render={({ field }) => (
                         <FormItem><FormLabel>Login</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                       )} />
@@ -256,7 +256,7 @@ export default function AdminStudentsPage() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField control={form.control} name="groupId" render={({ field }) => (
                       <FormItem>
                         <FormLabel>Guruh</FormLabel>
@@ -293,7 +293,7 @@ export default function AdminStudentsPage() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField control={form.control} name="birthDate" render={({ field }) => (
                       <FormItem><FormLabel>Tug'ilgan sana <span className="text-xs font-normal text-muted-foreground">(ixtiyoriy)</span></FormLabel><FormControl><Input type="date" {...field} /></FormControl><FormMessage /></FormItem>
                     )} />

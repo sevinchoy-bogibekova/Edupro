@@ -57,3 +57,11 @@ Thumbs.db
 .cache/
 .local/
 .local_db/
+
+# Android / Capacitor
+lib/artifacts/lms/android/
+lib/artifacts/lms/.gradle/
+*.keystore
+*.jks
+keystore.properties
+

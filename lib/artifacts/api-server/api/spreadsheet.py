@@ -1,7 +1,7 @@
-"""Minimal Excel (.xlsx) / CSV reader and .xlsx writer.
+"""Minimal Excel (.xlsx) / CSV / Word (.docx) reader and .xlsx writer.
 
-Bu modul tashqi kutubxonalarsiz ishlaydi: `.xlsx` fayl aslida ZIP
-arxiv bo'lgani uchun uni `zipfile` + `ElementTree` bilan o'qiymiz.
+Bu modul tashqi kutubxonalarsiz ishlaydi: `.xlsx` ham, `.docx` ham fayl
+aslida ZIP arxiv bo'lgani uchun uni `zipfile` + `ElementTree` bilan o'qiymiz.
 Eksport uchun ham xuddi shunday minimal `.xlsx` yasaymiz — Excel,
 LibreOffice va Google Sheets uni muammosiz ochadi.
 """
@@ -17,6 +17,9 @@ from datetime import date, timedelta
 
 MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 NS = {"a": MAIN_NS}
+
+WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+WNS = {"w": WORD_NS}
 
 
 def _col_index(ref: str) -> int:
@@ -119,11 +122,130 @@ def _read_csv(text: str) -> list[list[str]]:
         return []
 
 
+# ── Word (.docx) va matnli test fayllarini o'qish ─────────────────────────
+
+_DIGIT_TO_LETTER = {"1": "A", "2": "B", "3": "C", "4": "D"}
+
+_QUESTION_RE = re.compile(
+    r"^\s*(?:savol|question)?\s*[№#]?\s*(\d{1,3})\s*[).:\-]\s*(.+)$", re.IGNORECASE
+)
+_QUESTION_PLAIN_RE = re.compile(
+    r"^\s*(?:savol|question)\s*[:.\-)]\s*(.+)$", re.IGNORECASE
+)
+_OPTION_RE = re.compile(r"^\s*\(?([A-Da-d])\s*[).:\-]\s*(.+)$")
+_ANSWER_RE = re.compile(
+    r"^\s*(?:to'?g'?ri\s+)?(?:javob|answer)\s*[:.\-()\[\]]?\s*(?:\(?([A-Da-d])\)?|([1-4]))?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _parse_question_lines(text: str) -> list[list[str]]:
+    """Matndan (Word paragraflari yoki .txt) test savollarini jadvalga aylantirish.
+
+    Kutilgan ko'rinish:
+        1. Savol matni?
+        A) birinchi variant
+        B) ikkinchi variant
+        ...
+        To'g'ri javob: A
+    """
+    rows: list[list[str]] = []
+    current: dict | None = None
+
+    def flush() -> None:
+        nonlocal current
+        if current and current["question"]:
+            options = list(current["options"])[:4]
+            while len(options) < 4:
+                options.append("")
+            rows.append([current["question"], *options, current["answer"] or ""])
+        current = None
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+
+        answer_match = _ANSWER_RE.match(line)
+        if answer_match and current:
+            letter, digit = answer_match.groups()
+            value = letter or _DIGIT_TO_LETTER.get(digit or "", "")
+            current["answer"] = value.upper()
+            continue
+
+        question_match = _QUESTION_RE.match(line)
+        plain_match = None if question_match else _QUESTION_PLAIN_RE.match(line)
+        if question_match or plain_match:
+            flush()
+            text_part = (question_match or plain_match).group(
+                2 if question_match else 1
+            )
+            current = {
+                "question": text_part.strip(),
+                "options": [],
+                "answer": "",
+            }
+            continue
+
+        option_match = _OPTION_RE.match(line)
+        if option_match and current:
+            index = ord(option_match.group(1).upper()) - 65
+            while len(current["options"]) <= index:
+                current["options"].append("")
+            current["options"][index] = option_match.group(2).strip()
+            continue
+
+        if current:
+            # Savol yoki variant matnining davomi (ko'p qatorli yozuv)
+            current["question"] = (current["question"] + " " + line).strip()
+
+    flush()
+    return rows
+
+
+def _docx_paragraph_text(element) -> str:
+    return "".join(node.text or "" for node in element.iter(f"{{{WORD_NS}}}t")).strip()
+
+
+def _read_docx(data: bytes) -> list[list[str]]:
+    """Word (.docx) fayldan qatorlarni o'qiydi.
+
+    Avval jadval (<w:tbl>) qidiriladi — jadval bo'lsa xlsx kabi qatorlarga
+    aylantiriladi. Jadval topilmasa, paragraflar matni test formati sifatida
+    tahlil qilinadi (1. savol / A) variant / To'g'ri javob: A).
+    """
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        if "word/document.xml" not in archive.namelist():
+            return []
+        root = ET.fromstring(archive.read("word/document.xml"))
+
+    table_rows: list[list[str]] = []
+    for table in root.findall(".//w:tbl", WNS):
+        for tr in table.findall("w:tr", WNS):
+            cells = [
+                _docx_paragraph_text(tc)
+                for tc in tr.findall("w:tc", WNS)
+            ]
+            table_rows.append(cells)
+    if table_rows:
+        return table_rows
+
+    paragraphs = [
+        _docx_paragraph_text(p) for p in root.findall(".//w:p", WNS)
+    ]
+    return _parse_question_lines("\n".join(p for p in paragraphs if p))
+
+
 def read_table(upload) -> list[list[str]]:
-    """Fayl yuklamasini (xlsx / csv / tsv) jadval qatorlariga aylantirish."""
+    """Fayl yuklamasini (xlsx / csv / tsv / docx / txt / md) jadval qatorlariga aylantirish."""
     name = (getattr(upload, "name", "") or "").lower()
     data = upload.read()
 
+    if name.endswith(".docx"):
+        try:
+            return _read_docx(data)
+        except (zipfile.BadZipFile, ET.ParseError, KeyError):
+            return []
     if data[:2] == b"PK" or name.endswith(".xlsx"):
         try:
             return _read_xlsx(data)
@@ -132,6 +254,8 @@ def read_table(upload) -> list[list[str]]:
     if name.endswith(".xls"):
         # Eski binar .xls formatini o'qish uchun tashqi kutubxona kerak.
         return []
+    if name.endswith((".txt", ".md")):
+        return _parse_question_lines(_decode(data))
     return _read_csv(_decode(data))
 
 

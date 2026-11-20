@@ -363,12 +363,12 @@ function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherI
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-3 py-2">
             <Upload className="h-4 w-4 text-primary" />
             <span className="text-sm text-muted-foreground">
-              Excel/CSV fayldan savollarni yuklash
+              Excel, CSV, Word (.docx) yoki matn fayldan savollarni yuklash
             </span>
             <label className="ml-auto">
               <input
                 type="file"
-                accept=".xlsx,.csv,.tsv"
+                accept=".xlsx,.csv,.tsv,.docx,.txt,.md"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -385,7 +385,7 @@ function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherI
             </label>
           </div>
           <p className="text-xs text-muted-foreground">
-            Fayl ustunlari: <b>Savol | A | B | C | D | To'g'ri javob (A/B/C/D)</b>. Sarlavha qatori bo'lsa avtomatik o'tkaziladi.
+            Jadval formati: <b>Savol | A | B | C | D | To'g'ri javob (A/B/C/D)</b>. Sarlavha qatori bo'lsa avtomatik o'tkaziladi. Word (.docx) va matn (.txt) fayllarida: savol raqam bilan, variantlar A) B) C) D) ko'rinishida yoziladi, oxirida «To'g'ri javob: A» qatori bo'lishi mumkin.
           </p>
 
           {/* Bulk generate */}

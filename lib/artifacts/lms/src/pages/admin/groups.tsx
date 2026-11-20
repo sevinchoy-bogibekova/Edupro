@@ -272,7 +272,7 @@ export default function AdminGroupsPage() {
                 )} />
 
                 {/* Fan va O'qituvchi */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField control={form.control} name="subjectId" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Fan</FormLabel>
@@ -300,7 +300,7 @@ export default function AdminGroupsPage() {
                 </div>
 
                 {/* Boshlanish va tugash sanalari */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField control={form.control} name="startDate" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Boshlanish sanasi</FormLabel>
@@ -318,7 +318,7 @@ export default function AdminGroupsPage() {
                 </div>
 
                 {/* Dars vaqti */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField control={form.control} name="startTime" render={({ field }) => (
                     <FormItem>
                       <FormLabel className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> Dars boshlanishi</FormLabel>

@@ -283,7 +283,7 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
               <FormField control={form.control} name="title" render={({ field }) => (
                 <FormItem><FormLabel>Test nomi</FormLabel><FormControl><Input placeholder="Masalan: 1-bob yakuniy test" {...field} /></FormControl><FormMessage /></FormItem>
               )} />
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <FormField control={form.control} name="groupId" render={({ field }) => (
                   <FormItem><FormLabel>Guruh</FormLabel>
                     <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
@@ -306,11 +306,11 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-3 py-2">
                   <Upload className="h-4 w-4 text-primary" />
-                  <span className="text-sm text-muted-foreground">Excel/CSV fayldan savollarni yuklash</span>
+                  <span className="text-sm text-muted-foreground">Excel, CSV, Word (.docx) yoki matn fayldan savollarni yuklash</span>
                   <label className="ml-auto">
                     <input
                       type="file"
-                      accept=".xlsx,.csv,.tsv"
+                      accept=".xlsx,.csv,.tsv,.docx,.txt,.md"
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
@@ -325,7 +325,7 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
                   </label>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Fayl ustunlari: <b>Savol | A | B | C | D | To'g'ri javob (A/B/C/D)</b>
+                  Jadval formati: <b>Savol | A | B | C | D | To'g'ri javob (A/B/C/D)</b>. Word (.docx) va matn (.txt) fayllarida: savol raqam bilan, variantlar A) B) C) D) ko'rinishida yoziladi, oxirida «To'g'ri javob: A» qatori bo'lishi mumkin.
                 </p>
                 <div className="flex items-center justify-between">
                   <h3 className="font-semibold">Savollar</h3>
