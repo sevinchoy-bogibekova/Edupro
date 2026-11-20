@@ -82,13 +82,28 @@ lib/artifacts/lms/public/downloads/edupro.apk   ← saytdan tarqatiladigan fayl
 > $env:PORT="5000"; $env:BASE_PATH="/"; pnpm --filter @workspace/lms build
 > ```
 
-### 2.3. APK'ni telefonga o'rnatish
+### 2.3. Bulutda yig'ish (GitHub Actions) - kompyuterga hech narsa o'rnatmasdan
+
+JDK/Android SDK o'rnatishni xohlamasangiz, APK'ni GitHub serverlarida yig'ish mumkin.
+Repo'da `.github/workflows/android-apk.yml` tayyor turibdi.
+
+1. Repo → **Actions** → **Android APK** → **Run workflow**.
+2. `server_url` maydoniga sayt manzilini yozing (masalan `https://edupro.uz`).
+   Bo'sh qoldirsangiz, APK UI'ni ichidan yuklaydi (offline rejim, `-ApiUrl` kerak bo'ladi).
+3. `publish` yoqilgan bo'lsa, APK avtomatik `lib/artifacts/lms/public/downloads/edupro.apk`
+   ga commit qilinadi - saytdagi **"APK yuklab olish"** tugmasi o'z-o'zidan paydo bo'ladi.
+4. Build tugagach APK **Artifacts → edupro-apk** bo'limidan ham yuklab olinadi.
+
+> CI **debug** APK yig'adi: telefonga o'rnatish uchun to'liq yaroqli, lekin Play Market
+> uni qabul qilmaydi. Play Market uchun 2.5 bo'limidagi release (AAB) kerak.
+
+### 2.4. APK'ni telefonga o'rnatish
 
 1. `app-debug.apk` ni telefonga ko'chiring (USB, Telegram, Google Drive).
 2. Faylni oching → "Noma'lum manbalardan o'rnatish"ga ruxsat bering.
 3. O'rnatiladi va bosh ekranda **EduPro** ikonkasi paydo bo'ladi.
 
-### 2.4. Play Store uchun (release)
+### 2.5. Play Store uchun (release)
 
 Play Market'ga **AAB** fayl kerak, imzolangan bo'lishi shart:
 
