@@ -108,12 +108,16 @@ def update_parent(request, pk):
         return json_response({"error": "Invalid JSON"}, 400)
  
     with connection.cursor() as cursor:
-        cursor.execute("SELECT user_id FROM parents WHERE id=%s", [pk])
+        cursor.execute(
+            """SELECT p.user_id, u.first_name, u.last_name FROM parents p
+               JOIN users u ON u.id=p.user_id WHERE p.id=%s""",
+            [pk],
+        )
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Parent not found"}, 404)
-    user_id = row[0]
- 
+    user_id, first_name, last_name = row
+
     fields = {}
     if "firstName" in body: fields["first_name"] = body["firstName"]
     if "lastName" in body: fields["last_name"] = body["lastName"]
@@ -125,7 +129,7 @@ def update_parent(request, pk):
             cursor.execute(f"UPDATE users SET {set_clause} WHERE id=%s",
                            list(fields.values()) + [user_id])
  
-    log_action(request, "update_parent", str(pk))
+    log_action(request, "update_parent", f"{first_name} {last_name} tahrirlandi")
     return json_response(parent_view(pk))
  
  
@@ -135,11 +139,15 @@ def update_parent(request, pk):
 @require_role("admin")
 def delete_parent(request, pk):
     with connection.cursor() as cursor:
-        cursor.execute("SELECT user_id FROM parents WHERE id=%s", [pk])
+        cursor.execute(
+            """SELECT p.user_id, u.first_name, u.last_name FROM parents p
+               JOIN users u ON u.id=p.user_id WHERE p.id=%s""",
+            [pk],
+        )
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Parent not found"}, 404)
-    user_id = row[0]
+    user_id, first_name, last_name = row
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
@@ -153,6 +161,6 @@ def delete_parent(request, pk):
             {"error": "Bu ota-onani o'chirib bo'lmadi — kutilmagan bog'liqlik topildi."},
             400,
         )
-    log_action(request, "delete_parent", str(pk))
+    log_action(request, "delete_parent", f"{first_name} {last_name} o'chirildi")
     return HttpResponse(status=204)
  

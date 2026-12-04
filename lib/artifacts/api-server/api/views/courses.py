@@ -4,7 +4,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.db import connection
 from django.http import HttpResponse
-from api.utils import require_auth, require_role, fetchall_dict, json_response
+from api.utils import require_auth, require_role, fetchall_dict, json_response, log_action
 from api.ai import generate_lesson_summary, generate_lesson_quiz
  
  
@@ -244,6 +244,8 @@ def create_course(request):
         )
         groups = [{"id": gr[0], "name": gr[1]} for gr in cursor.fetchall()]
  
+    log_action(request, "create_course", body["title"])
+
     return json_response({
         "id": r[0], "title": r[1], "description": r[2], "imageUrl": r[3],
         "totalDays": r[4], "schedule": r[5], "createdAt": r[6],
@@ -294,6 +296,8 @@ def update_course(request, pk):
         )
         groups = [{"id": gr[0], "name": gr[1]} for gr in cursor.fetchall()]
  
+    log_action(request, "update_course", f"{r[1]} tahrirlandi")
+
     return json_response({
         "id": r[0], "title": r[1], "description": r[2], "imageUrl": r[3],
         "totalDays": r[4], "schedule": r[5], "createdAt": r[6],
@@ -311,9 +315,11 @@ def update_course(request, pk):
 @require_role("admin")
 def delete_course(request, pk):
     with connection.cursor() as cursor:
-        cursor.execute("DELETE FROM courses WHERE id=%s RETURNING id", [pk])
-        if not cursor.fetchone():
+        cursor.execute("DELETE FROM courses WHERE id=%s RETURNING id, title", [pk])
+        row = cursor.fetchone()
+        if not row:
             return json_response({"error": "Course not found"}, 404)
+    log_action(request, "delete_course", row[1])
     return HttpResponse(status=204)
  
  
@@ -336,6 +342,7 @@ def create_module(request, course_id):
             [course_id, body["title"], body.get("order", 0)],
         )
         r = cursor.fetchone()
+    log_action(request, "create_module", f"{body['title']} (kurs ID {course_id})")
     return json_response({"id": r[0], "courseId": r[1], "title": r[2], "order": r[3]}, 201)
  
  
@@ -361,6 +368,7 @@ def update_module(request, module_id):
         r = cursor.fetchone()
     if not r:
         return json_response({"error": "Module not found"}, 404)
+    log_action(request, "update_module", f"{r[2]} tahrirlandi")
     return json_response({"id": r[0], "courseId": r[1], "title": r[2], "order": r[3]})
  
  
@@ -370,9 +378,11 @@ def update_module(request, module_id):
 @require_role("admin")
 def delete_module(request, module_id):
     with connection.cursor() as cursor:
-        cursor.execute("DELETE FROM course_modules WHERE id=%s RETURNING id", [module_id])
-        if not cursor.fetchone():
+        cursor.execute("DELETE FROM course_modules WHERE id=%s RETURNING id, title", [module_id])
+        row = cursor.fetchone()
+        if not row:
             return json_response({"error": "Module not found"}, 404)
+    log_action(request, "delete_module", row[1])
     return HttpResponse(status=204)
  
  
@@ -448,6 +458,7 @@ def create_lesson(request, module_id):
              body.get("textContent"), body.get("testId"), body.get("isOnline", False)],
         )
         r = cursor.fetchone()
+    log_action(request, "create_lesson", f"{body['title']} (modul ID {module_id})")
     return json_response({
         "id": r[0], "moduleId": r[1], "title": r[2], "description": r[3],
         "durationMin": r[4], "order": r[5], "isLocked": r[6], "videoUrl": r[7],
@@ -487,6 +498,7 @@ def update_lesson(request, lesson_id):
     if "textContent" in body or "videoUrl" in body:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM lesson_ai_content WHERE lesson_id=%s", [lesson_id])
+    log_action(request, "update_lesson", f"{r[2]} tahrirlandi")
     return json_response({
         "id": r[0], "moduleId": r[1], "title": r[2], "description": r[3],
         "durationMin": r[4], "order": r[5], "isLocked": r[6], "videoUrl": r[7],
@@ -500,9 +512,11 @@ def update_lesson(request, lesson_id):
 @require_role("admin")
 def delete_lesson(request, lesson_id):
     with connection.cursor() as cursor:
-        cursor.execute("DELETE FROM lessons WHERE id=%s RETURNING id", [lesson_id])
-        if not cursor.fetchone():
+        cursor.execute("DELETE FROM lessons WHERE id=%s RETURNING id, title", [lesson_id])
+        row = cursor.fetchone()
+        if not row:
             return json_response({"error": "Lesson not found"}, 404)
+    log_action(request, "delete_lesson", row[1])
     return HttpResponse(status=204)
  
  
@@ -549,9 +563,14 @@ def complete_lesson(request, lesson_id):
  
     # Check if lesson has a testId (linked test) OR should generate AI quiz
     with connection.cursor() as cursor:
-        cursor.execute("SELECT test_id FROM lessons WHERE id=%s", [lesson_id])
+        cursor.execute("SELECT test_id, title FROM lessons WHERE id=%s", [lesson_id])
         lesson_row = cursor.fetchone()
     has_test = lesson_row and lesson_row[0]
+
+    log_action(
+        request, "complete_lesson",
+        f"{lesson_row[1] if lesson_row else lesson_id} yakunlandi (+{xp_earned} XP)",
+    )
  
     return json_response({
         "alreadyCompleted": False,
@@ -689,7 +708,10 @@ def submit_lesson_quiz(request, lesson_id):
             )
     except Exception:
         pass
- 
+
+    log_action(request, "submit_lesson_quiz",
+               f"dars {lesson_id} testi: {score}/{total} (+{xp_earned} XP)")
+
     return json_response({
         "alreadySubmitted": False,
         "score": score, "totalQuestions": total,

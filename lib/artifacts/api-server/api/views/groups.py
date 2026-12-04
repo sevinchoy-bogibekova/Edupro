@@ -6,7 +6,7 @@ from django.views.decorators.http import require_http_methods
 from django.db import connection
 from django.db.utils import IntegrityError
 from django.http import HttpResponse
-from api.utils import require_auth, require_role, log_action, fetchall_dict, fetchone_dict, hash_password, json_response
+from api.utils import require_auth, require_role, log_action, describe_fields, fetchall_dict, fetchone_dict, hash_password, json_response
  
  
 def group_view_query(where="", params=None):
@@ -99,6 +99,10 @@ def create_group(request):
  
     if not body.get("name"):
         return json_response({"error": "name majburiy"}, 400)
+
+    start_date = (str(body.get("startDate") or "")).strip()
+    if not start_date:
+        return json_response({"error": "Boshlanish sanasi kiritilishi shart"}, 400)
  
     with connection.cursor() as cursor:
         cursor.execute(
@@ -106,14 +110,15 @@ def create_group(request):
                start_time, end_time, schedule_days, schedule_type, active)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             [body["name"], body.get("teacherId"), body.get("subjectId"),
-             body.get("startDate"), body.get("endDate"),
+             start_date, body.get("endDate") or None,
              body.get("startTime"), body.get("endTime"),
               body.get("scheduleDays"), body.get("scheduleType", "offline"),
               bool(body.get("active", False))],
         )
         group_id = cursor.fetchone()[0]
  
-    log_action(request, "create_group", body["name"])
+    log_action(request, "create_group",
+               f"{body['name']} guruhi qo'shildi (boshlanish: {start_date})")
     rows = group_view_query("g.id=%s", [group_id])
     return json_response(row_to_view(rows[0]), 201)
  
@@ -150,8 +155,8 @@ def update_group(request, pk):
     if not row:
         return json_response({"error": "Group not found"}, 404)
  
-    log_action(request, "update_group", f"{updates.get('name', str(pk))} guruhi tahrirlandi (maydonlar: {', '.join(updates)})")
     rows = group_view_query("g.id=%s", [pk])
+    log_action(request, "update_group", f"{updates.get('name') or rows[0]['name']} guruhi tahrirlandi (maydonlar: {describe_fields(updates)})")
     return json_response(row_to_view(rows[0]))
  
  
@@ -171,7 +176,7 @@ def delete_group(request, pk):
         )
     if not row:
         return json_response({"error": "Group not found"}, 404)
-    log_action(request, "delete_group", row[0])
+    log_action(request, "delete_group", f"{row[0]} guruhi o'chirildi")
     return HttpResponse(status=204)
 
 

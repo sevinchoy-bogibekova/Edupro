@@ -144,6 +144,7 @@ urlpatterns = [
  
     # Audit
     path("audit-logs", audit.list_audit_logs),
+    path("audit-logs/stats", audit.audit_stats),
  
     # Dashboard
     path("dashboard/admin", dashboard.admin_dashboard),

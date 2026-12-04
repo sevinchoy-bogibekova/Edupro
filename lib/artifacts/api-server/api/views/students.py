@@ -1,12 +1,13 @@
 
 import json
+import re
 import secrets
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.db import connection, transaction
 from django.db.utils import IntegrityError
 from django.http import HttpResponse
-from api.utils import require_auth, require_role, log_action, fetchall_dict, hash_password, json_response
+from api.utils import require_auth, require_role, log_action, describe_fields, fetchall_dict, hash_password, json_response
 from api import spreadsheet
 
 
@@ -91,6 +92,50 @@ def find_or_create_group(cursor, name, teacher_id=None, subject_id=None):
     return cursor.fetchone()[0]
 
 
+def _slug(value):
+    value = re.sub(r"[^a-z0-9]+", "_", (value or "").lower()).strip("_")
+    return value or "ota_ona"
+
+
+def find_or_create_parent(cursor, full_name, phone=None):
+    """Ota-ona ismini qabul qilib, akkaunt yaratadi (yoki mavjudini qaytaradi).
+
+    Qaytaradi: (parent_id, credentials|None)
+    `credentials` faqat yangi akkaunt yaratilganda to'ldiriladi —
+    admin panelda bir marta ko'rsatish uchun.
+    """
+    parts = [p for p in re.split(r"\s+", (full_name or "").strip()) if p]
+    if not parts:
+        return None, None
+
+    first_name = parts[0]
+    last_name = " ".join(parts[1:]) if len(parts) > 1 else "—"
+
+    cursor.execute(
+        """SELECT p.id FROM parents p JOIN users u ON u.id=p.user_id
+           WHERE LOWER(u.first_name)=LOWER(%s) AND LOWER(u.last_name)=LOWER(%s)
+           ORDER BY p.id LIMIT 1""",
+        [first_name, last_name],
+    )
+    row = cursor.fetchone()
+    if row:
+        return row[0], None
+
+    base = f"parent_{_slug(first_name)}_{_slug(last_name)}"
+    username = f"{base}_{secrets.token_hex(2)}"
+    password = secrets.token_urlsafe(6)
+
+    cursor.execute(
+        """INSERT INTO users (username, password_hash, role, first_name, last_name, phone)
+           VALUES (%s,%s,'parent',%s,%s,%s) RETURNING id""",
+        [username, hash_password(password), first_name, last_name, phone],
+    )
+    user_id = cursor.fetchone()[0]
+    cursor.execute("INSERT INTO parents (user_id) VALUES (%s) RETURNING id", [user_id])
+    parent_id = cursor.fetchone()[0]
+    return parent_id, {"username": username, "password": password}
+
+
 @csrf_exempt
 @require_http_methods(["GET"])
 @require_auth
@@ -153,12 +198,21 @@ def create_student(request):
         password = secrets.token_urlsafe(8)
 
     pw_hash = hash_password(password)
+    parent_credentials = None
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
                 group_id = body.get("groupId")
                 if not group_id and body.get("groupName"):
                     group_id = find_or_create_group(cursor, body["groupName"])
+
+                parent_id = body.get("parentId") or None
+                parent_name = (body.get("parentName") or "").strip()
+                if not parent_id and parent_name:
+                    parent_id, parent_credentials = find_or_create_parent(
+                        cursor, parent_name, (body.get("parentPhone") or "").strip() or None
+                    )
+
                 cursor.execute(
                     """INSERT INTO users (username, password_hash, role, first_name, last_name, phone)
                        VALUES (%s,%s,'student',%s,%s,%s) RETURNING id""",
@@ -168,7 +222,7 @@ def create_student(request):
                 cursor.execute(
                     """INSERT INTO students (user_id, parent_id, group_id, birth_date, address)
                        VALUES (%s,%s,%s,%s,%s) RETURNING id""",
-                    [user_id, body.get("parentId"), group_id,
+                    [user_id, parent_id, group_id,
                      (body.get("birthDate") or None),
                      ((body.get("address") or "").strip() or None)],
                 )
@@ -180,11 +234,15 @@ def create_student(request):
 
     log_action(
         request, "create_student",
-        f"{body['firstName']} {body['lastName']} qo'shildi",
+        f"{body['firstName']} {body['lastName']} qo'shildi"
+        + (f" (ota-ona: {body['parentName'].strip()})" if body.get("parentName") else ""),
     )
     rows = student_base_query("st.id=%s", [student_id])
     pname = get_parent_name(rows[0]["parent_id"]) if rows else None
-    return json_response(row_to_view(rows[0], pname), 201)
+    view = row_to_view(rows[0], pname)
+    if parent_credentials:
+        view["parentCredentials"] = parent_credentials
+    return json_response(view, 201)
 
 
 @csrf_exempt
@@ -210,6 +268,15 @@ def update_student(request, pk):
     if "phone" in body: user_fields["phone"] = body["phone"]
 
     student_fields = {}
+    parent_credentials = None
+    parent_name = (body.get("parentName") or "").strip()
+    if not body.get("parentId") and parent_name:
+        with connection.cursor() as cursor:
+            new_parent_id, parent_credentials = find_or_create_parent(
+                cursor, parent_name, (body.get("parentPhone") or "").strip() or None
+            )
+        body["parentId"] = new_parent_id
+
     if "parentId" in body: student_fields["parent_id"] = body["parentId"]
     if "groupId" in body: student_fields["group_id"] = body["groupId"]
     if "birthDate" in body: student_fields["birth_date"] = body["birthDate"] or None
@@ -230,10 +297,13 @@ def update_student(request, pk):
     changed = list(set(list(user_fields) + list(student_fields)))
     log_action(
         request, "update_student",
-        f"{name} tahrirlandi" + (f" (maydonlar: {', '.join(changed)})" if changed else ""),
+        f"{name} tahrirlandi" + (f" (maydonlar: {describe_fields(changed)})" if changed else ""),
     )
     pname = get_parent_name(rows[0]["parent_id"]) if rows else None
-    return json_response(row_to_view(rows[0], pname))
+    view = row_to_view(rows[0], pname)
+    if parent_credentials:
+        view["parentCredentials"] = parent_credentials
+    return json_response(view)
 
 
 @csrf_exempt

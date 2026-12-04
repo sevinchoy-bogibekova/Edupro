@@ -5,7 +5,7 @@ from django.views.decorators.http import require_http_methods
 from django.db import connection, transaction
 from django.db.utils import IntegrityError
 from django.http import HttpResponse
-from api.utils import require_auth, require_role, log_action, fetchall_dict, fetchone_dict, hash_password, json_response
+from api.utils import require_auth, require_role, log_action, describe_fields, fetchall_dict, fetchone_dict, hash_password, json_response
  
  
 def teacher_view_query(where="", params=None):
@@ -138,8 +138,13 @@ def update_teacher(request, pk):
             cursor.execute(f"UPDATE teachers SET {set_clause} WHERE id=%s",
                            list(teacher_fields.values()) + [pk])
  
-    log_action(request, "update_teacher", str(pk))
     rows = teacher_view_query("t.id=%s", [pk])
+    name = f"{rows[0]['first_name']} {rows[0]['last_name']}" if rows else str(pk)
+    changed = list(user_fields) + list(teacher_fields)
+    log_action(
+        request, "update_teacher",
+        f"{name} tahrirlandi" + (f" (maydonlar: {describe_fields(changed)})" if changed else ""),
+    )
     return json_response(row_to_view(rows[0]))
  
  
@@ -149,11 +154,15 @@ def update_teacher(request, pk):
 @require_role("admin")
 def delete_teacher(request, pk):
     with connection.cursor() as cursor:
-        cursor.execute("SELECT user_id FROM teachers WHERE id=%s", [pk])
+        cursor.execute(
+            """SELECT t.user_id, u.first_name, u.last_name FROM teachers t
+               JOIN users u ON u.id=t.user_id WHERE t.id=%s""",
+            [pk],
+        )
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Teacher not found"}, 404)
-    user_id = row[0]
+    user_id, first_name, last_name = row
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
@@ -173,6 +182,6 @@ def delete_teacher(request, pk):
             {"error": "Bu o'qituvchini o'chirib bo'lmadi — kutilmagan bog'liqlik topildi."},
             400,
         )
-    log_action(request, "delete_teacher", str(pk))
+    log_action(request, "delete_teacher", f"{first_name} {last_name} o'chirildi")
     return HttpResponse(status=204)
  

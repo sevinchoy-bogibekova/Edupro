@@ -49,6 +49,8 @@ def login(request):
         row = cursor.fetchone()
 
     if not row:
+        request.user_obj = None
+        log_action(request, "failed_login", f"Noma'lum login: {username}")
         return json_response({"error": "Foydalanuvchi nomi yoki parol noto'g'ri"}, 401)
 
     cols = ["id", "username", "password_hash", "role", "firstName", "lastName",
@@ -61,6 +63,8 @@ def login(request):
 
     if not verify_password(password, user["password_hash"]):
         record_failed_login(user)
+        request.user_obj = user
+        log_action(request, "failed_login", f"Noto'g'ri parol: {username}")
         return json_response({"error": "Foydalanuvchi nomi yoki parol noto'g'ri"}, 401)
 
     reset_failed_logins(user["id"])
@@ -82,6 +86,20 @@ def login(request):
 def logout(request):
     token = request.COOKIES.get("eduPro_session")
     if token:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT user_id FROM sessions WHERE token=%s", [token])
+            row = cursor.fetchone()
+        if row:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT id, role, first_name, last_name FROM users WHERE id=%s",
+                    [row[0]],
+                )
+                u = cursor.fetchone()
+            if u:
+                request.user_obj = {"id": u[0], "role": u[1],
+                                    "firstName": u[2], "lastName": u[3]}
+                log_action(request, "logout", f"{u[2]} {u[3]} tizimdan chiqdi")
         destroy_session(token)
     resp = HttpResponse(status=204)
     clear_session_cookie(resp)

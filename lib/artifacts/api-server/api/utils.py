@@ -131,6 +131,24 @@ def reset_failed_logins(user_id: int):
         )
  
  
+FIELD_LABELS = {
+    "first_name": "ism", "last_name": "familiya", "phone": "telefon",
+    "address": "manzil", "birth_date": "tug'ilgan sana", "group_id": "guruh",
+    "parent_id": "ota-ona", "name": "nom", "teacher_id": "o'qituvchi",
+    "subject_id": "fan", "start_date": "boshlanish sanasi",
+    "end_date": "tugash sanasi", "start_time": "dars boshlanishi",
+    "end_time": "dars tugashi", "schedule_days": "dars kunlari",
+    "schedule_type": "dars turi", "active": "holat", "amount": "summa",
+    "paid_amount": "to'langan summa", "status": "holat", "month": "oy",
+    "paid_date": "to'lov sanasi", "username": "login", "password_hash": "parol",
+}
+
+
+def describe_fields(fields) -> str:
+    """Audit yozuvida maydon nomlarini o'zbekcha ko'rsatish."""
+    return ", ".join(FIELD_LABELS.get(f, f) for f in fields)
+
+
 def log_action(request, action: str, details: str = None):
     user = request.user_obj
     user_id = user["id"] if user else None

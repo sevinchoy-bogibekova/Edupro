@@ -67,7 +67,7 @@ def update_subject(request, pk):
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Subject not found"}, 404)
-    log_action(request, "update_subject", str(pk))
+    log_action(request, "update_subject", f"{row[1]} nomi o'zgartirildi")
     return json_response({"id": row[0], "name": row[1]})
  
  
@@ -89,7 +89,7 @@ def delete_subject(request, pk):
                 # This permanently removes those grade records. Confirmed intentional.
                 cursor.execute("DELETE FROM grades WHERE subject_id=%s", [pk])
             with connection.cursor() as cursor:
-                cursor.execute("DELETE FROM subjects WHERE id=%s RETURNING id", [pk])
+                cursor.execute("DELETE FROM subjects WHERE id=%s RETURNING id, name", [pk])
                 row = cursor.fetchone()
     except IntegrityError:
         return json_response(
@@ -98,6 +98,6 @@ def delete_subject(request, pk):
         )
     if not row:
         return json_response({"error": "Subject not found"}, 404)
-    log_action(request, "delete_subject", str(pk))
+    log_action(request, "delete_subject", f"{row[1]} fani o'chirildi")
     return HttpResponse(status=204)
  
