@@ -30,6 +30,11 @@ export default function StudentLmsPage() {
 
   return (
     <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl font-serif font-bold tracking-tight">Mening kursim</h1>
+        <p className="text-muted-foreground mt-1">Kurs, vazifalar va yangiliklar bir joyda.</p>
+      </div>
+
       {/* Header stats */}
       <div className="rounded-2xl bg-gradient-to-r from-primary/20 via-primary/10 to-transparent border p-5 flex flex-wrap gap-6 items-center">
         <div className="flex items-center gap-3">
