@@ -68,7 +68,13 @@ if not DATABASE_URL:
         "DATABASE_URL=postgresql://user:pass@host:5432/dbname qatori borligini tekshiring."
     )
 DATABASES = {
-    "default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)
+    "default": {
+        **dj_database_url.parse(DATABASE_URL, conn_max_age=600),
+        # Postgres xato/xabar matnlari rus tilida (cp1251) kelib, psycopg2
+        # ularni UTF-8 deb o'qishda yiqilardi. lc_messages=C — faqat ASCII.
+        "OPTIONS": {"options": "-c lc_messages=C"},
+        "CONN_HEALTH_CHECKS": True,
+    }
 }
 # Disable Django's built-in auth (we handle sessions manually)
 AUTHENTICATION_BACKENDS = []

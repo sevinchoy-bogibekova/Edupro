@@ -101,19 +101,19 @@ export default function AdminSubjectsPage() {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-3xl font-serif font-bold tracking-tight">Subjects</h1>
-          <p className="text-muted-foreground mt-1">Manage educational subjects taught at the center.</p>
+          <h1 className="text-3xl font-serif font-bold tracking-tight">Fanlar</h1>
+          <p className="text-muted-foreground mt-1">O'quv markazida o'qitiladigan fanlarni boshqarish.</p>
         </div>
         <Dialog open={isCreateOpen} onOpenChange={(open) => {
           setIsCreateOpen(open);
           if (!open) { setEditingId(null); form.reset({ name: "" }); }
         }}>
           <DialogTrigger asChild>
-            <Button><Plus className="mr-2 h-4 w-4" /> Add Subject</Button>
+            <Button><Plus className="mr-2 h-4 w-4" /> Fan qo'shish</Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>{editingId ? "Edit Subject" : "Create Subject"}</DialogTitle>
+              <DialogTitle>{editingId ? "Fanni tahrirlash" : "Yangi fan"}</DialogTitle>
             </DialogHeader>
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
@@ -122,15 +122,15 @@ export default function AdminSubjectsPage() {
                   name="name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Subject Name</FormLabel>
-                      <FormControl><Input {...field} placeholder="e.g. Mathematics" /></FormControl>
+                      <FormLabel>Fan nomi</FormLabel>
+                      <FormControl><Input {...field} placeholder="Masalan: Matematika" /></FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
                 <DialogFooter>
                   <Button type="submit" disabled={createSubject.isPending || updateSubject.isPending}>
-                    Save Subject
+                    Saqlash
                   </Button>
                 </DialogFooter>
               </form>
@@ -142,7 +142,7 @@ export default function AdminSubjectsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <BookOpen className="h-5 w-5 text-primary" /> All Subjects
+            <BookOpen className="h-5 w-5 text-primary" /> Barcha fanlar
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -151,15 +151,15 @@ export default function AdminSubjectsPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-[100px]">ID</TableHead>
-                  <TableHead>Name</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>Nomi</TableHead>
+                  <TableHead className="text-right">Amallar</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  <TableRow><TableCell colSpan={3} className="text-center py-8">Loading...</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={3} className="text-center py-8">Yuklanmoqda...</TableCell></TableRow>
                 ) : subjects?.length === 0 ? (
-                  <TableRow><TableCell colSpan={3} className="text-center py-8">No subjects found.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={3} className="text-center py-8">Fanlar topilmadi.</TableCell></TableRow>
                 ) : (
                   subjects?.map((subject) => (
                     <TableRow key={subject.id}>

@@ -1,4 +1,5 @@
 from django.db import connection
+from django.http import JsonResponse
 from django.utils.deprecation import MiddlewareMixin
 from datetime import datetime, timezone
 
@@ -12,21 +13,34 @@ class SessionAuthMiddleware(MiddlewareMixin):
         if not token:
             return
 
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT s.user_id, s.expires_at,
-                       u.id, u.username, u.password_hash, u.role,
-                       u.first_name, u.last_name, u.phone, u.email,
-                       u.photo_url, u.is_active, u.failed_login_attempts,
-                       u.locked_until, u.last_login, u.created_at
-                FROM sessions s
-                JOIN users u ON u.id = s.user_id
-                WHERE s.token = %s
-                """,
-                [token],
-            )
-            row = cursor.fetchone()
+        row = None
+        for attempt in range(2):
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        SELECT s.user_id, s.expires_at,
+                               u.id, u.username, u.password_hash, u.role,
+                               u.first_name, u.last_name, u.phone, u.email,
+                               u.photo_url, u.is_active, u.failed_login_attempts,
+                               u.locked_until, u.last_login, u.created_at
+                        FROM sessions s
+                        JOIN users u ON u.id = s.user_id
+                        WHERE s.token = %s
+                        """,
+                        [token],
+                    )
+                    row = cursor.fetchone()
+                break
+            except Exception:
+                # Ba'zan ulanish uzilib qoladi — eski ulanishni yopib, bir marta
+                # qayta urinamiz. Baribir ishlamasa 503 qaytaramiz.
+                connection.close()
+                if attempt == 1:
+                    return JsonResponse(
+                        {"error": "Ma'lumotlar bazasiga ulanishda xatolik. Qayta urinib ko'ring."},
+                        status=503,
+                    )
 
         if not row:
             return
