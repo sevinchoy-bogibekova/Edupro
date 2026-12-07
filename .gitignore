@@ -60,6 +60,9 @@ Thumbs.db
 
 # Android / Capacitor
 lib/artifacts/lms/android/
+
+# Lokal APK yig'ish asboblari (JDK, Android SDK) — repo'ga kirmaydi
+.tools/
 lib/artifacts/lms/.gradle/
 *.keystore
 *.jks
