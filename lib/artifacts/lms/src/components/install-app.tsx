@@ -32,7 +32,15 @@ export function useInstallApp() {
   const [apkState, setApkState] = useState<ApkState>("checking");
 
   useEffect(() => {
+    const nativeApp = Boolean(
+      (
+        window as unknown as {
+          Capacitor?: { isNativePlatform?: () => boolean };
+        }
+      ).Capacitor?.isNativePlatform?.(),
+    );
     const standalone =
+      nativeApp ||
       window.matchMedia("(display-mode: standalone)").matches ||
       // iOS Safari
       (navigator as unknown as { standalone?: boolean }).standalone === true;
@@ -52,18 +60,34 @@ export function useInstallApp() {
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
 
-    // APK fayl mavjudligini backend orqali tekshirish.
-    // (Fayl yo'q bo'lsa ham 200 qaytadi — konsolda 404 chiqmaydi.)
+    // APK fayl mavjudligini aniqlash.
+    // 1) Backend API — fayl bor-yo'qligini biladi (fayl yo'q bo'lsa ham 200).
+    // 2) API ishlamasa (PWA/APK ichida yoki server vaqtincha o'chiq bo'lsa) —
+    //    faylni to'g'ridan-to'g'ri HEAD so'rovi bilan tekshiramiz.
+    // Shu tufayli APK mavjud bo'lsa, tugma "tayyorlanmoqda"da qotib qolmaydi.
     let cancelled = false;
-    fetch("/api/app/android")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (cancelled) return;
-        setApkState(data?.available ? "available" : "missing");
-      })
-      .catch(() => {
+    const detectApk = async () => {
+      try {
+        const res = await fetch("/api/app/android");
+        if (res.ok) {
+          const data = await res.json();
+          if (cancelled) return;
+          if (data?.available) {
+            setApkState("available");
+            return;
+          }
+        }
+      } catch {
+        // API mavjud emas — quyidagi HEAD tekshiruviga o'tamiz
+      }
+      try {
+        const head = await fetch(APK_URL, { method: "HEAD" });
+        if (!cancelled) setApkState(head.ok ? "available" : "missing");
+      } catch {
         if (!cancelled) setApkState("missing");
-      });
+      }
+    };
+    detectApk();
 
     return () => {
       cancelled = true;
@@ -226,19 +250,20 @@ export function InstallAppSection({ id = "ilova" }: { id?: string }) {
                 </Button>
               )}
 
-              {apkState === "available" ? (
-                <Button asChild variant="outline" className="gap-2">
-                  <a href={apkUrl} download="EduPro.apk">
+              {!isInstalled &&
+                (apkState === "available" ? (
+                  <Button asChild variant="outline" className="gap-2">
+                    <a href={apkUrl} download="EduPro.apk">
+                      <Download className="h-4 w-4" />
+                      APK yuklab olish
+                    </a>
+                  </Button>
+                ) : (
+                  <Button variant="outline" disabled className="gap-2">
                     <Download className="h-4 w-4" />
-                    APK yuklab olish
-                  </a>
-                </Button>
-              ) : (
-                <Button variant="outline" disabled className="gap-2">
-                  <Download className="h-4 w-4" />
-                  APK tayyorlanmoqda
-                </Button>
-              )}
+                    APK tayyorlanmoqda
+                  </Button>
+                ))}
             </div>
 
             {(!canInstall && !isInstalled) || help ? (
