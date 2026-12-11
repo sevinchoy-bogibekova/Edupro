@@ -68,3 +68,6 @@ lib/artifacts/lms/.gradle/
 *.jks
 keystore.properties
 
+
+# Loyiha ildizidagi vaqtinchalik APK nusxalari
+/*.apk
