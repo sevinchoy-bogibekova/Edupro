@@ -2,7 +2,7 @@ import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Home, RotateCw, ServerCrash } from "lucide-react";
 
-export default function ServerErrorPage() {
+export default function ServerErrorPage({ detail }: { detail?: string }) {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-slate-50 via-red-50 to-slate-100 p-6">
       <div className="relative mb-8 select-none">
@@ -24,9 +24,15 @@ export default function ServerErrorPage() {
         <h1 className="text-3xl font-bold text-slate-800 mb-3 font-serif">
           Server xatoligi
         </h1>
-        <p className="text-slate-500 text-base leading-relaxed mb-8">
+        <p className="text-slate-500 text-base leading-relaxed mb-4">
           Kutilmagan xatolik yuz berdi. Iltimos, sahifani qayta yuklang yoki keyinroq urinib ko'ring.
         </p>
+
+        {detail ? (
+          <p className="mb-8 rounded-lg bg-slate-100 px-3 py-2 font-mono text-xs leading-relaxed text-slate-600 break-words">
+            {detail}
+          </p>
+        ) : null}
 
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Button className="gap-2 bg-gradient-to-r from-red-600 to-slate-700 hover:from-red-700 hover:to-slate-800 shadow-lg shadow-red-500/25" onClick={() => window.location.reload()}>

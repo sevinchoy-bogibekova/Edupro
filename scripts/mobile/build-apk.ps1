@@ -34,6 +34,20 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path))
 $lms = Join-Path $root "lib\artifacts\lms"
 
+# Server manzili berilmasa — shu kompyuterning Wi-Fi IP'sini avtomatik aniqlaymiz.
+# Shu bilan bir xil Wi-Fi'dagi telefon APK orqali ishlaydigan serverni topadi.
+if (-not $ServerUrl -and -not $ApiUrl) {
+  $lanIp = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { $_.IPAddress -match '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } |
+    Select-Object -First 1).IPAddress
+  if ($lanIp) {
+    $ServerUrl = "http://${lanIp}:5000"
+    Write-Host "==> Server manzili avtomatik aniqlandi: $ServerUrl" -ForegroundColor Cyan
+  } else {
+    Write-Host "Ogohlantirish: LAN IP topilmadi. COM port/ServerUrl ni qo'lda bering." -ForegroundColor Yellow
+  }
+}
+
 function Fail($message, $hint) {
   Write-Host ""
   Write-Host "XATO: $message" -ForegroundColor Red
@@ -94,10 +108,12 @@ if ($LASTEXITCODE -ne 0) { Fail "Frontend build xato bilan tugadi." }
 $configPath = Join-Path $lms "capacitor.config.json"
 $config = Get-Content $configPath -Raw | ConvertFrom-Json
 if ($ServerUrl) {
+  $isHttp = $ServerUrl.Trim().ToLower().StartsWith("http://")
   $config | Add-Member -NotePropertyName server -NotePropertyValue ([pscustomobject]@{
       url                 = $ServerUrl.TrimEnd("/")
       androidScheme       = "https"
-      cleartext           = $false
+      cleartext           = $isHttp
+      errorPath           = "offline.html"
       allowNavigation     = @()
     }) -Force
   Write-Host "==> Rejim: serverdan yuklash ($ServerUrl)" -ForegroundColor Cyan
@@ -123,12 +139,28 @@ if (-not (Test-Path $androidDir)) {
   if ($LASTEXITCODE -ne 0) { Fail "npx cap add android bajarilmadi." }
 }
 
-Write-Host "==> Ikonka va splash generatsiya qilinmoqda" -ForegroundColor Cyan
-& npx "@capacitor/assets" generate --android 2>$null
+$iconPath = Join-Path $lms "android\app\src\main\res\mipmap-xxxhdpi\ic_launcher.png"
+if (-not (Test-Path $iconPath)) {
+  Write-Host "==> Ikonka va splash generatsiya qilinmoqda" -ForegroundColor Cyan
+  & npx "@capacitor/assets" generate --android 2>$null
+} else {
+  Write-Host "==> Ikonkalar mavjud (kunduzgi/tungi) — qayta generatsiya o'tkazib yuborildi" -ForegroundColor DarkGray
+}
 
 Write-Host "==> Capacitor sync" -ForegroundColor Cyan
 & npx cap sync android
 if ($LASTEXITCODE -ne 0) { Fail "npx cap sync bajarilmadi." }
+
+# HTTP (cleartext) ruxsatini manifestga yozamiz — Android 9+ buni talab qiladi
+$manifestPath = Join-Path $lms "android\app\src\main\AndroidManifest.xml"
+if ($ServerUrl -and $ServerUrl.Trim().ToLower().StartsWith("http://") -and (Test-Path $manifestPath)) {
+  $manifestText = Get-Content $manifestPath -Raw
+  if ($manifestText -notmatch "usesCleartextTraffic") {
+    $manifestText = $manifestText -replace "(<application\s)", "`$1`r`n        android:usesCleartextTraffic=`"true`""
+    [System.IO.File]::WriteAllText($manifestPath, $manifestText)
+    Write-Host "    usesCleartextTraffic=true qo'shildi" -ForegroundColor DarkGray
+  }
+}
 
 # ── 5. Gradle ───────────────────────────────────────────────────────────────
 $task = if ($Mode -eq "release") { "assembleRelease" } else { "assembleDebug" }
@@ -153,11 +185,22 @@ if (-not $apk) { Set-Location $root; Fail "APK topilmadi: $apkDir" }
 $target = Join-Path $lms "public\downloads\edupro.apk"
 Copy-Item $apk.FullName $target -Force
 
+# Sayt (dist) va foydalanuvchi uchun nusxalar
+$distTarget = Join-Path $lms "dist\public\downloads\edupro.apk"
+if (Test-Path (Split-Path $distTarget -Parent)) { Copy-Item $apk.FullName $distTarget -Force }
+$userApk = Join-Path $env:USERPROFILE "Downloads\EduPro.apk"
+Copy-Item $apk.FullName $userApk -Force
+
 Set-Location $root
 Write-Host ""
 Write-Host "TAYYOR!" -ForegroundColor Green
 Write-Host "  APK:  $($apk.FullName)"
 Write-Host "  Sayt: $target"
+Write-Host "  Nusxa: $userApk"
 Write-Host ""
-Write-Host "Endi saytni qayta build qiling (APK ham dist ichiga tushishi uchun):" -ForegroundColor Yellow
-Write-Host "  `$env:PORT='5000'; `$env:BASE_PATH='/'; pnpm --filter @workspace/lms build" -ForegroundColor Yellow
+if ($ServerUrl) {
+  Write-Host "MUHIM: APK $ServerUrl manzilidan yuklaydi." -ForegroundColor Yellow
+  Write-Host "  - Telefon va kompyuter bir xil Wi-Fi'da bo'lishi kerak" -ForegroundColor Yellow
+  Write-Host "  - Serverni ishga tushiring: cd lib\artifacts\api-server; .\.venv\Scripts\python manage.py runserver 0.0.0.0:5000" -ForegroundColor Yellow
+  Write-Host "  - IP o'zgarsa, skriptni qayta ishga tushiring (IP avtomatik aniqlanadi)" -ForegroundColor Yellow
+}

@@ -7,13 +7,20 @@ interface Props {
 
 interface State {
   hasError: boolean;
+  message?: string;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
   state: State = { hasError: false };
 
-  static getDerivedStateFromError() {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown) {
+    let message = "Noma'lum xatolik";
+    if (error instanceof Error) {
+      message = error.message || error.name;
+    } else if (typeof error === "string") {
+      message = error;
+    }
+    return { hasError: true, message };
   }
 
   componentDidCatch(error: unknown) {
@@ -22,7 +29,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
-      return <ServerErrorPage />;
+      return <ServerErrorPage detail={this.state.message} />;
     }
     return this.props.children;
   }
