@@ -57,6 +57,19 @@ function Fail($message, $hint) {
 
 Write-Host "==> Muhit tekshirilmoqda" -ForegroundColor Cyan
 
+# Loyiha ichidagi lokal JDK/SDK bo'lsa — avtomatik ishlatamiz
+$localJdk = Join-Path $root ".tools\jdk21"
+if (-not $env:JAVA_HOME -and (Test-Path (Join-Path $localJdk "bin\java.exe"))) {
+  $env:JAVA_HOME = $localJdk
+  $env:Path = "$localJdk\bin;$env:Path"
+}
+$localSdk = Join-Path $root ".tools\android-sdk"
+if (-not $env:ANDROID_HOME -and -not $env:ANDROID_SDK_ROOT -and (Test-Path $localSdk)) {
+  $env:ANDROID_HOME = $localSdk
+  $env:ANDROID_SDK_ROOT = $localSdk
+  $env:Path = "$localSdk\platform-tools;$env:Path"
+}
+
 $java = Get-Command java -ErrorAction SilentlyContinue
 if (-not $java) {
   Fail "Java topilmadi." "JDK 21 o'rnating: https://adoptium.net (keyin terminalni qayta oching)"
