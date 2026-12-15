@@ -26,10 +26,17 @@ powershell -ExecutionPolicy Bypass -File .\scripts\mobile\install-autostart.ps1
 
 Bu nima qiladi:
 
-- Windows Task Scheduler'ga **"EduPro LMS Server"** vazifasini qo'shadi
-- Kompyuter yoqilib, foydalanuvchi login qilganda server avtomatik ishga tushadi
+- Windows **Startup** papkasiga **"EduPro LMS Server"** yorlig'ini qo'shadi
+  (administrator huquqi shart emas)
+- Kompyuter yoqilib, foydalanuvchi login qilganda server oynasiz avtomatik ishga tushadi
 - Server yiqilsa 5 soniyadan keyin o'zi qayta ishga tushadi
-- Firewall'da `5000` portini ochadi
+- Firewall'da `5000` portini ochadi (ruxsat bo'lsa)
+
+O'chirish uchun:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\mobile\install-autostart.ps1 -Remove
+```
 
 Serverni qo'lda ishga tushirish:
 
