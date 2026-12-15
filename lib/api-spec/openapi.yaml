@@ -1407,7 +1407,7 @@ components:
 
     Role:
       type: string
-      enum: [admin, teacher, student, parent, receptionist]
+      enum: [owner, admin, teacher, student, parent, receptionist]
 
     User:
       type: object

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d1226" />
+    <title>EduPro — ulanish</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: radial-gradient(circle at 50% 0%, #1b2450 0%, #0d1226 55%, #080c1c 100%);
+        color: #e8ecf8;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      .card { width: 100%; max-width: 420px; text-align: center; }
+      .logo {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 68px; height: 68px; margin-bottom: 18px; border-radius: 20px;
+        background: linear-gradient(145deg, #3b82f6, #1d4ed8);
+        font-size: 32px; font-weight: 800; color: #fff;
+        box-shadow: 0 12px 32px rgba(37, 99, 235, 0.35);
+      }
+      h1 { margin: 0 0 8px; font-size: 22px; font-weight: 700; }
+      .sub { margin: 0 0 24px; font-size: 14px; line-height: 1.55; color: #a9b4d0; }
+      label { display: block; margin-bottom: 8px; text-align: left; font-size: 13px; font-weight: 600; color: #c5cee6; }
+      input {
+        width: 100%; padding: 14px 16px; border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.05);
+        color: #fff; font-size: 15px; font-family: inherit; outline: none;
+      }
+      input:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22); }
+      button {
+        width: 100%; margin-top: 14px; padding: 14px 20px; border: 0; border-radius: 12px;
+        background: linear-gradient(145deg, #3b82f6, #1d4ed8);
+        color: #fff; font-size: 15px; font-weight: 650; font-family: inherit; cursor: pointer;
+        box-shadow: 0 10px 26px rgba(37, 99, 235, 0.35);
+      }
+      button:disabled { opacity: 0.6; cursor: default; }
+      button:active:not(:disabled) { transform: translateY(1px); }
+      .status { min-height: 20px; margin-top: 14px; font-size: 13px; line-height: 1.4; }
+      .status.err { color: #f87171; }
+      .status.ok { color: #4ade80; }
+      .hint { margin-top: 18px; font-size: 12px; line-height: 1.5; color: #6f7b9c; }
+      .hidden { display: none; }
+      .spinner {
+        display: inline-block; width: 14px; height: 14px; margin-right: 8px;
+        border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: #fff;
+        border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="logo">E</div>
+      <h1 id="title">EduPro</h1>
+      <p class="sub" id="subtitle">Serverga ulanmoqda…</p>
+
+      <form id="form" class="hidden" autocomplete="off">
+        <label for="server">Server manzili</label>
+        <input id="server" type="text" inputmode="url" placeholder="http://192.168.1.100:5000" />
+        <button id="connect" type="submit">Ulanish</button>
+      </form>
+
+      <div id="status" class="status"></div>
+      <p class="hint">
+        Telefon va kompyuter bir xil Wi-Fi tarmog'ida bo'lishi kerak.
+        Server kompyuterda ishlab turishi shart.
+      </p>
+    </div>
+
+    <script>
+      (function () {
+        var STORAGE_KEY = "edupro_server_url";
+        var BUILD_DEFAULT = "__DEFAULT_SERVER__";
+        var form = document.getElementById("form");
+        var input = document.getElementById("server");
+        var button = document.getElementById("connect");
+        var statusEl = document.getElementById("status");
+        var titleEl = document.getElementById("title");
+        var subtitleEl = document.getElementById("subtitle");
+
+        function normalize(value) {
+          var url = String(value || "").trim();
+          if (!url) return "";
+          if (!/^https?:\/\//i.test(url)) url = "http://" + url;
+          return url.replace(/\/+$/, "");
+        }
+
+        function saved() {
+          try {
+            return normalize(localStorage.getItem(STORAGE_KEY) || "");
+          } catch (e) {
+            return "";
+          }
+        }
+
+        function remember(url) {
+          try { localStorage.setItem(STORAGE_KEY, url); } catch (e) {}
+        }
+
+        function setStatus(text, kind) {
+          statusEl.textContent = text || "";
+          statusEl.className = "status" + (kind ? " " + kind : "");
+        }
+
+        function showForm(url, message) {
+          form.classList.remove("hidden");
+          titleEl.textContent = "Serverga ulanish";
+          subtitleEl.textContent = "Ilova ma'lumotlarni kompyuterdagi serverdan oladi.";
+          if (url) input.value = url;
+          else if (BUILD_DEFAULT && BUILD_DEFAULT.indexOf("http") === 0) input.value = BUILD_DEFAULT;
+          setStatus(message || "", "err");
+          input.focus();
+        }
+
+        function probe(url) {
+          return new Promise(function (resolve) {
+            var done = false;
+            var timer = setTimeout(function () {
+              if (!done) { done = true; resolve(false); }
+            }, 4500);
+
+            var finish = function (ok) {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              resolve(ok);
+            };
+
+            try {
+              fetch(url + "/api/app/android", { mode: "no-cors", cache: "no-store" })
+                .then(function () { finish(true); })
+                .catch(function () { finish(false); });
+            } catch (e) {
+              finish(false);
+            }
+          });
+        }
+
+        function connect(url, auto) {
+          form.classList.add("hidden");
+          titleEl.textContent = "EduPro";
+          subtitleEl.innerHTML = '<span class="spinner"></span>Serverga ulanmoqda…';
+          setStatus("");
+
+          probe(url).then(function (ok) {
+            if (!ok) {
+              showForm(url, "Server topilmadi. Manzilni tekshirib, qayta urinib ko'ring.");
+              if (auto) {
+                subtitleEl.textContent = "Serverga ulanib bo'lmadi";
+              }
+              return;
+            }
+            remember(url);
+            subtitleEl.textContent = "Ulandi. Yuklanmoqda…";
+            setStatus("", "ok");
+            var target = url + (url.indexOf("?") >= 0 ? "&" : "?") + "app=1";
+            window.location.replace(target);
+          });
+        }
+
+        form.addEventListener("submit", function (event) {
+          event.preventDefault();
+          var url = normalize(input.value);
+          if (!url) {
+            setStatus("Manzilni kiriting.", "err");
+            return;
+          }
+          button.disabled = true;
+          connect(url, false);
+        });
+
+        var initial = saved() || (BUILD_DEFAULT.indexOf("http") === 0 ? BUILD_DEFAULT : "");
+        if (initial) {
+          connect(initial, true);
+        } else {
+          showForm("", "");
+        }
+      })();
+    </script>
+  </body>
+</html>

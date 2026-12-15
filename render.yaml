@@ -1,0 +1,24 @@
+# Render.com blueprint: https://render.com/docs/blueprint-spec
+#
+# Ishlatish:
+#   1. GitHub'ga push qiling
+#   2. Render -> New -> Blueprint -> reponi tanlang
+#   3. DATABASE_URL (Neon/Supabase Postgres) va GEMINI_API_KEY ni kiriting
+#
+services:
+  - type: web
+    name: edupro-lms
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/healthz
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.0-flash

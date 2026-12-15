@@ -46,7 +46,9 @@ def require_role(*roles):
         def wrapper(request, *args, **kwargs):
             if not request.user_obj:
                 return JsonResponse({"error": "Not authenticated"}, status=401)
-            if request.user_obj["role"] not in roles:
+            role = request.user_obj["role"]
+            # Sayt egasi (owner) administratorning barcha imkoniyatlariga ega.
+            if role not in roles and not (role == "owner" and "admin" in roles):
                 return JsonResponse({"error": "Forbidden"}, status=403)
             return view_func(request, *args, **kwargs)
         return wrapper

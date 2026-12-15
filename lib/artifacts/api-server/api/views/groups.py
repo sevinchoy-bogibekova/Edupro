@@ -14,10 +14,12 @@ def group_view_query(where="", params=None):
         SELECT g.id, g.name, g.teacher_id, g.subject_id, s.name as subject_name,
                g.start_date, g.end_date, g.start_time, g.end_time,
                g.schedule_days, g.schedule_type, g.active,
+               g.center_id, c.name as center_name,
                u.first_name as teacher_first_name, u.last_name as teacher_last_name,
                (SELECT COUNT(*) FROM students st WHERE st.group_id=g.id) as student_count
         FROM groups g
         LEFT JOIN subjects s ON s.id = g.subject_id
+        LEFT JOIN centers c ON c.id = g.center_id
         LEFT JOIN teachers t ON t.id = g.teacher_id
         LEFT JOIN users u ON u.id = t.user_id
     """
@@ -42,6 +44,7 @@ def row_to_view(row):
         "scheduleDays": row["schedule_days"], "scheduleType": row["schedule_type"],
         "active": row["active"],
         "studentCount": row["student_count"],
+        "centerId": row["center_id"], "centerName": row["center_name"],
     }
  
  
@@ -107,13 +110,15 @@ def create_group(request):
     with connection.cursor() as cursor:
         cursor.execute(
             """INSERT INTO groups (name, teacher_id, subject_id, start_date, end_date,
-               start_time, end_time, schedule_days, schedule_type, active)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+               start_time, end_time, schedule_days, schedule_type, active, center_id)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                       COALESCE(%s, (SELECT id FROM centers
+                                     ORDER BY is_active DESC, id LIMIT 1))) RETURNING id""",
             [body["name"], body.get("teacherId"), body.get("subjectId"),
              start_date, body.get("endDate") or None,
              body.get("startTime"), body.get("endTime"),
               body.get("scheduleDays"), body.get("scheduleType", "offline"),
-              bool(body.get("active", False))],
+              bool(body.get("active", False)), body.get("centerId") or None],
         )
         group_id = cursor.fetchone()[0]
  
@@ -138,7 +143,7 @@ def update_group(request, pk):
         "startDate": "start_date", "endDate": "end_date",
         "startTime": "start_time", "endTime": "end_time",
         "scheduleDays": "schedule_days", "scheduleType": "schedule_type",
-        "active": "active",
+        "active": "active", "centerId": "center_id",
     }
     updates = {field_map[k]: v for k, v in body.items() if k in field_map}
     if not updates:

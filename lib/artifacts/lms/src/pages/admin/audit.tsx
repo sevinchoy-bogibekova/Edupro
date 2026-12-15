@@ -135,6 +135,7 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 const roleLabels: Record<string, string> = {
+  owner: "Sayt egasi",
   admin: "Administrator",
   teacher: "O'qituvchi",
   student: "O'quvchi",

@@ -17,6 +17,7 @@ export type Role = typeof Role[keyof typeof Role];
 
 
 export const Role = {
+  owner: 'owner',
   admin: 'admin',
   teacher: 'teacher',
   student: 'student',

@@ -39,6 +39,7 @@ type UserRecord = {
 };
 
 const roleLabels: Record<string, string> = {
+  owner: "Sayt egasi",
   admin: "Administrator",
   teacher: "O'qituvchi",
   student: "O'quvchi",
@@ -47,6 +48,7 @@ const roleLabels: Record<string, string> = {
 };
 
 const roleBadgeClass: Record<string, string> = {
+  owner: "bg-amber-100 text-amber-700 border-amber-200",
   admin: "bg-red-100 text-red-700 border-red-200",
   teacher: "bg-blue-100 text-blue-700 border-blue-200",
   student: "bg-green-100 text-green-700 border-green-200",

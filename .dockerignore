@@ -1,0 +1,23 @@
+.git
+.github
+.agents
+.tools
+.local
+logs
+
+# JS/Python dependencies
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.pyc
+
+# Build natijalari (Docker ichida qayta yig'iladi)
+**/dist
+**/build
+**/android
+lib/artifacts/lms/public/downloads/edupro.apk
+
+# Muhit va maxfiy fayllar
+.env
+*.apk
+EduPro.apk

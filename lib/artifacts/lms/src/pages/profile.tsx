@@ -15,6 +15,7 @@ import { useEffect } from "react";
 import { useAuth } from "@/components/auth-provider";
 
 const roleLabels: Record<string, string> = {
+  owner: "Sayt egasi",
   admin: "Administrator",
   teacher: "O'qituvchi",
   student: "O'quvchi",

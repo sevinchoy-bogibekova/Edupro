@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { InstallAppHeaderButton } from "./install-app";
 
 const roleLabels: Record<string, string> = {
+  owner: "Sayt egasi",
   admin: "Administrator",
   teacher: "O'qituvchi",
   student: "O'quvchi",
@@ -39,6 +40,20 @@ const roleLabels: Record<string, string> = {
 };
 
 const roleNavigation = {
+  owner: [
+    { title: "Daromad paneli", href: "/owner", icon: LayoutDashboard },
+    { title: "Markazlar", href: "/owner/centers", icon: Monitor },
+    { title: "To'lovlar", href: "/owner/payments", icon: CreditCard },
+    { title: "O'quvchilar", href: "/admin/students", icon: Users },
+    { title: "O'qituvchilar", href: "/admin/teachers", icon: UserSquare },
+    { title: "Guruhlar", href: "/admin/groups", icon: Users },
+    { title: "Fanlar", href: "/admin/subjects", icon: BookOpen },
+    { title: "Imtihonlar", href: "/admin/exams", icon: ClipboardList },
+    { title: "Testlar", href: "/admin/tests", icon: CheckSquare },
+    { title: "Foydalanuvchilar", href: "/admin/users", icon: Shield },
+    { title: "Amallar tarixi", href: "/admin/audit", icon: History },
+    { title: "Profil", href: "/profile", icon: User },
+  ],
   admin: [
     { title: "Bosh sahifa", href: "/admin", icon: LayoutDashboard },
     { title: "O'quvchilar", href: "/admin/students", icon: Users },

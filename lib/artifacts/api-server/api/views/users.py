@@ -9,7 +9,7 @@ def require_admin_role(view_func):
     def wrapper(request, *args, **kwargs):
         if not request.user_obj:
             return json_response({"error": "Not authenticated"}, 401)
-        if request.user_obj["role"] != "admin":
+        if request.user_obj["role"] not in ("admin", "owner"):
             return json_response({"error": "Ruxsat etilmagan"}, 403)
         return view_func(request, *args, **kwargs)
     wrapper.__name__ = view_func.__name__

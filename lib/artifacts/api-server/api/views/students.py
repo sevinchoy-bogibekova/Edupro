@@ -220,11 +220,14 @@ def create_student(request):
                 )
                 user_id = cursor.fetchone()[0]
                 cursor.execute(
-                    """INSERT INTO students (user_id, parent_id, group_id, birth_date, address)
-                       VALUES (%s,%s,%s,%s,%s) RETURNING id""",
+                    """INSERT INTO students (user_id, parent_id, group_id, birth_date, address, center_id)
+                       VALUES (%s,%s,%s,%s,%s,
+                               COALESCE(%s, (SELECT id FROM centers
+                                             ORDER BY is_active DESC, id LIMIT 1))) RETURNING id""",
                     [user_id, parent_id, group_id,
                      (body.get("birthDate") or None),
-                     ((body.get("address") or "").strip() or None)],
+                     ((body.get("address") or "").strip() or None),
+                     body.get("centerId") or None],
                 )
                 student_id = cursor.fetchone()[0]
     except IntegrityError:
@@ -281,6 +284,7 @@ def update_student(request, pk):
     if "groupId" in body: student_fields["group_id"] = body["groupId"]
     if "birthDate" in body: student_fields["birth_date"] = body["birthDate"] or None
     if "address" in body: student_fields["address"] = (body["address"] or "").strip() or None
+    if "centerId" in body: student_fields["center_id"] = body["centerId"] or None
 
     with connection.cursor() as cursor:
         if user_fields:

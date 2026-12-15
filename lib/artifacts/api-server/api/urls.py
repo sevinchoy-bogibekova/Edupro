@@ -5,7 +5,7 @@ from api.views import (
     attendance, grades, exams, homework, tests, payments,
     complaints, content, contracts, meetings, messages,
     notifications, courses, leaderboard, achievements,
-    audit, users, dashboard, public, health, group_chat, app,
+    audit, users, dashboard, public, health, group_chat, app, owner,
 )
  
 urlpatterns = [
@@ -162,4 +162,12 @@ urlpatterns = [
 
     # Mobil ilova (APK) ma'lumoti
     path("app/android", app.android_app),
+
+    # Sayt egasi (owner) — markazlar va daromad hisoboti
+    path("owner/overview", owner.overview),
+    path("owner/centers", owner.centers),
+    path("owner/centers/<int:pk>", owner.center_detail),
+    path("owner/students", owner.owner_students),
+    path("owner/students/<int:pk>/center", owner.assign_student_center),
+    path("owner/payments", owner.owner_payments),
 ]
