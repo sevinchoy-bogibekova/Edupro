@@ -24,6 +24,13 @@ def _filters(request, include_category=True):
     conditions = []
     params = []
 
+    # Sayt egasining amallari hech bir markaz administratoriga ko'rinmaydi.
+    # Faqat owner o'zi ularni ko'ra oladi.
+    user = getattr(request, "user_obj", None) or {}
+    if user.get("role") != "owner":
+        conditions.append("COALESCE(al.role, u.role::text) <> 'owner'")
+        conditions.append("(al.user_id IS NULL OR u.role <> 'owner')")
+
     if request.GET.get("action"):
         conditions.append("al.action=%s")
         params.append(request.GET["action"])

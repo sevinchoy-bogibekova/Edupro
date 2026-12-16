@@ -1,5 +1,7 @@
 
 import os
+import secrets
+
 import dj_database_url
  
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,9 +45,15 @@ def _find_and_load_env():
  
 _find_and_load_env()
  
-SECRET_KEY = os.environ.get("SESSION_SECRET", "django-insecure-edupro-lms-secret-key-change-in-prod")
+SECRET_KEY = os.environ.get("SESSION_SECRET") or secrets.token_urlsafe(50)
 DEBUG = os.environ.get("NODE_ENV", "development") != "production"
-ALLOWED_HOSTS = ["*"]
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get("ALLOWED_HOSTS", "*").split(",")
+    if host.strip()
+]
+# Reverse proxy (Render/Nginx/Caddy) HTTPS sarlavhasini tan olish.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
@@ -88,8 +96,14 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
 }
-# CORS
-CORS_ALLOW_ALL_ORIGINS = True
+# CORS — ishlab chiqishda hammasi, productionda faqat ruxsat berilganlar.
+# Bir domenda xizmat qilinsa, CORS umuman kerak emas.
+CORS_ALLOW_ALL_ORIGINS = DEBUG
+CORS_ALLOWED_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
 CORS_ALLOW_CREDENTIALS = True
 # Cookie settings
 SESSION_COOKIE_NAME = "eduPro_session"

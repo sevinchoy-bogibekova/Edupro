@@ -23,7 +23,7 @@ class SessionAuthMiddleware(MiddlewareMixin):
                                u.id, u.username, u.password_hash, u.role,
                                u.first_name, u.last_name, u.phone, u.email,
                                u.photo_url, u.is_active, u.failed_login_attempts,
-                               u.locked_until, u.last_login, u.created_at
+                               u.locked_until, u.last_login, u.created_at, u.center_id
                         FROM sessions s
                         JOIN users u ON u.id = s.user_id
                         WHERE s.token = %s
@@ -50,6 +50,9 @@ class SessionAuthMiddleware(MiddlewareMixin):
             expires_at = expires_at.replace(tzinfo=timezone.utc)
         if expires_at < datetime.now(timezone.utc):
             return
+        # Bloklangan hisobning eski sessiyasi ham ishlamasligi kerak.
+        if row[11] is False:
+            return
 
         request.user_obj = {
             "id": row[2],
@@ -66,4 +69,5 @@ class SessionAuthMiddleware(MiddlewareMixin):
             "lockedUntil": row[13],
             "lastLogin": row[14],
             "createdAt": row[15],
+            "centerId": row[16],
         }

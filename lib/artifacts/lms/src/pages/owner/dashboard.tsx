@@ -16,7 +16,8 @@ import {
   Bar, BarChart, CartesianGrid, XAxis, YAxis,
 } from "recharts";
 import {
-  Banknote, Building2, CreditCard, Landmark, TrendingUp, Users, ArrowRight, AlertCircle,
+  AlertCircle, ArrowRight, Award, Banknote, BookOpen, Building2, CreditCard,
+  GraduationCap, Landmark, TrendingUp, UserSquare, Users,
 } from "lucide-react";
 import { formatMonth } from "@/lib/payment-utils";
 
@@ -39,9 +40,14 @@ type CenterStat = {
   phone: string | null;
   directorName: string | null;
   monthlyFee: number;
+  subscriptionFee: number;
   isActive: boolean;
   studentCount: number;
   groupCount: number;
+  teacherCount: number;
+  subjectCount: number;
+  avgGrade: number;
+  attendanceRate: number;
   revenue: number;
   monthRevenue: number;
   expected: number;
@@ -62,6 +68,11 @@ type Overview = {
     totalStudents: number;
     activeGroups: number;
     unassignedStudents: number;
+    monthlySubscription: number;
+    totalTeachers: number;
+    totalSubjects: number;
+    avgGrade: number;
+    attendanceRate: number;
   };
   centers: CenterStat[];
   trend: { month: string; revenue: number; expected: number; paymentCount: number }[];
@@ -130,6 +141,9 @@ export default function OwnerDashboardPage() {
   const { kpis, centers, trend, recentPayments } = data;
   const maxCenterRevenue = Math.max(1, ...centers.map((c) => c.revenue));
   const chartData = trend.map((t) => ({ ...t, label: formatMonth(t.month) }));
+  const rankedCenters = [...centers]
+    .filter((c) => c.studentCount > 0)
+    .sort((a, b) => b.avgGrade - a.avgGrade);
 
   return (
     <div className="space-y-6">
@@ -193,6 +207,62 @@ export default function OwnerDashboardPage() {
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               faol / jami • {kpis.totalStudents} o'quvchi
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Oylik abonent</CardTitle>
+            <Banknote className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold font-serif">
+              {formatUZS(kpis.monthlySubscription)}
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              faol markazlardan oylik tushum
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">O'qituvchilar</CardTitle>
+            <UserSquare className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold font-serif">{kpis.totalTeachers}</div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {kpis.totalSubjects} fan • {kpis.activeGroups} faol guruh
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">O'rtacha baho</CardTitle>
+            <Award className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold font-serif">{kpis.avgGrade}</div>
+            <p className="text-xs text-muted-foreground mt-1">
+              barcha markazlar bo'yicha
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Davomat</CardTitle>
+            <GraduationCap className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold font-serif">{kpis.attendanceRate}%</div>
+            <p className="text-xs text-muted-foreground mt-1">
+              o'rtacha davomat darajasi
             </p>
           </CardContent>
         </Card>
@@ -298,6 +368,54 @@ export default function OwnerDashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Award className="h-5 w-5 text-primary" />
+            Markazlar natijalari reytingi
+          </CardTitle>
+          <CardDescription>
+            O'rtacha baho va davomat bo'yicha taqqoslash
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {rankedCenters.length === 0 && (
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              Natijalar uchun ma'lumot yo'q.
+            </p>
+          )}
+          {rankedCenters.map((center, index) => (
+            <Link key={center.id} href={`/owner/centers/${center.id}`}>
+              <div className="flex cursor-pointer flex-wrap items-center gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/50">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">
+                  {index + 1}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{center.name}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {center.studentCount} o'quvchi • {center.teacherCount} o'qituvchi •{" "}
+                    {center.groupCount} guruh • {center.subjectCount} fan
+                  </div>
+                </div>
+                <div className="flex items-center gap-4 text-right text-sm">
+                  <div>
+                    <div className="font-semibold">{center.avgGrade}</div>
+                    <div className="text-xs text-muted-foreground">baho</div>
+                  </div>
+                  <div>
+                    <div className="font-semibold">{center.attendanceRate}%</div>
+                    <div className="text-xs text-muted-foreground">davomat</div>
+                  </div>
+                  {index === 0 && (
+                    <Badge className="bg-amber-500 hover:bg-amber-500">Yetakchi</Badge>
+                  )}
+                </div>
+              </div>
+            </Link>
+          ))}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">

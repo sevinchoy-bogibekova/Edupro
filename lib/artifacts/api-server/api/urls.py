@@ -23,6 +23,7 @@ urlpatterns = [
     path("users", method_router(GET=users.list_users, POST=users.create_user)),
     path("users/<int:pk>/reset-password", users.reset_password),
     path("users/<int:pk>/username", users.update_username),
+    path("users/<int:pk>/center", users.update_user_center),
  
     # Subjects
     path("subjects", method_router(GET=subjects.list_subjects, POST=subjects.create_subject)),
@@ -167,6 +168,7 @@ urlpatterns = [
     path("owner/overview", owner.overview),
     path("owner/centers", owner.centers),
     path("owner/centers/<int:pk>", owner.center_detail),
+    path("owner/centers/<int:pk>/admin", owner.center_admin),
     path("owner/students", owner.owner_students),
     path("owner/students/<int:pk>/center", owner.assign_student_center),
     path("owner/payments", owner.owner_payments),

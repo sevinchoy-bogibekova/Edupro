@@ -58,7 +58,7 @@ class Command(BaseCommand):
                 """
             )
 
-            for table in ("students", "groups"):
+            for table in ("students", "groups", "users"):
                 cursor.execute(
                     "SELECT 1 FROM information_schema.columns "
                     "WHERE table_name=%s AND column_name='center_id'",
@@ -75,7 +75,22 @@ class Command(BaseCommand):
                     )
                     self.stdout.write(f"+ {table}.center_id qo'shildi")
 
-            cursor.execute("SELECT id FROM centers ORDER BY id LIMIT 1")
+            # Markazdan olinadigan oylik abonent to'lovi.
+            cursor.execute(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_name='centers' AND column_name='subscription_fee'"
+            )
+            if not cursor.fetchone():
+                cursor.execute(
+                    "ALTER TABLE centers ADD COLUMN subscription_fee integer "
+                    "NOT NULL DEFAULT 0"
+                )
+                self.stdout.write("+ centers.subscription_fee qo'shildi")
+
+            created_default = False
+            cursor.execute(
+                "SELECT id FROM centers ORDER BY is_active DESC, id LIMIT 1"
+            )
             row = cursor.fetchone()
             if row:
                 center_id = row[0]
@@ -93,14 +108,81 @@ class Command(BaseCommand):
                     ],
                 )
                 center_id = cursor.fetchone()[0]
+                created_default = True
                 self.stdout.write(f"+ standart markaz yaratildi: id={center_id}")
 
+            # Faqat birinchi o'rnatishda (markaz endi yaratilganda) mavjud
+            # o'quvchi/guruhlarni standart markazga biriktiramiz. Ko'p
+            # markazli bazada ularni qayta biriktirish xavfli.
+            if created_default:
+                cursor.execute(
+                    "UPDATE students SET center_id=%s WHERE center_id IS NULL",
+                    [center_id],
+                )
+                cursor.execute(
+                    "UPDATE groups SET center_id=%s WHERE center_id IS NULL",
+                    [center_id],
+                )
+
+            # Guruh markazi bo'lsa, o'quvchi yozuviga ham yozib qo'yamiz.
             cursor.execute(
-                "UPDATE students SET center_id=%s WHERE center_id IS NULL",
-                [center_id],
+                """
+                UPDATE students st SET center_id=g.center_id
+                FROM groups g
+                WHERE st.group_id=g.id AND st.center_id IS NULL
+                  AND g.center_id IS NOT NULL
+                """
+            )
+            # Mavjud hisoblarni o'z markaziga bog'lash (idempotent).
+            cursor.execute(
+                """
+                UPDATE users u SET center_id=sub.center_id
+                FROM (
+                    SELECT st.user_id,
+                           MIN(COALESCE(st.center_id, g.center_id)) AS center_id
+                    FROM students st
+                    LEFT JOIN groups g ON g.id=st.group_id
+                    GROUP BY st.user_id
+                ) sub
+                WHERE u.id=sub.user_id AND u.center_id IS NULL
+                  AND sub.center_id IS NOT NULL
+                """
             )
             cursor.execute(
-                "UPDATE groups SET center_id=%s WHERE center_id IS NULL",
+                """
+                UPDATE users u SET center_id=sub.center_id
+                FROM (
+                    SELECT t.user_id, MIN(g.center_id) AS center_id
+                    FROM groups g
+                    JOIN teachers t ON t.id=g.teacher_id
+                    WHERE g.center_id IS NOT NULL
+                    GROUP BY t.user_id
+                ) sub
+                WHERE u.id=sub.user_id AND u.center_id IS NULL
+                """
+            )
+            cursor.execute(
+                """
+                UPDATE users u SET center_id=sub.center_id
+                FROM (
+                    SELECT p.user_id,
+                           MIN(COALESCE(st.center_id, g.center_id)) AS center_id
+                    FROM parents p
+                    JOIN students st ON st.parent_id=p.id
+                    LEFT JOIN groups g ON g.id=st.group_id
+                    GROUP BY p.user_id
+                ) sub
+                WHERE u.id=sub.user_id AND u.center_id IS NULL
+                  AND sub.center_id IS NOT NULL
+                """
+            )
+            # Eski (markazsiz) administrator va qabulxona hisoblari global
+            # huquqqa ega bo'lib qolmasligi uchun standart markazga bog'lanadi.
+            cursor.execute(
+                """
+                UPDATE users SET center_id=%s
+                WHERE center_id IS NULL AND role IN ('admin', 'receptionist')
+                """,
                 [center_id],
             )
 

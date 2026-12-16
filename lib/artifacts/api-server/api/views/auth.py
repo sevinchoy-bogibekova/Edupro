@@ -8,7 +8,8 @@ from api.utils import (
     require_auth, hash_password, verify_password,
     create_session, set_session_cookie, clear_session_cookie,
     destroy_session, is_account_locked, record_failed_login,
-    reset_failed_logins, log_action, profile_id_for, json_response
+    reset_failed_logins, log_action, profile_id_for, json_response,
+    origin_is_allowed,
 )
 
 
@@ -22,12 +23,16 @@ def user_to_response(user: dict, profile_id=None):
         "phone": user["phone"],
         "photoUrl": user["photoUrl"],
         "profileId": profile_id,
+        "centerId": user.get("centerId"),
     }
 
 
 @csrf_exempt
 @require_http_methods(["POST"])
 def login(request):
+    if not origin_is_allowed(request):
+        return json_response({"error": "Cross-origin so'rov rad etildi"}, 403)
+
     try:
         body = json.loads(request.body)
     except Exception:
@@ -42,7 +47,7 @@ def login(request):
         cursor.execute(
             """SELECT id, username, password_hash, role, first_name, last_name,
                       phone, email, photo_url, is_active, failed_login_attempts,
-                      locked_until, last_login
+                      locked_until, last_login, center_id
                FROM users WHERE username=%s""",
             [username],
         )
@@ -55,8 +60,11 @@ def login(request):
 
     cols = ["id", "username", "password_hash", "role", "firstName", "lastName",
             "phone", "email", "photoUrl", "isActive", "failedLoginAttempts",
-            "lockedUntil", "lastLogin"]
+            "lockedUntil", "lastLogin", "centerId"]
     user = dict(zip(cols, row))
+
+    if user["isActive"] is False:
+        return json_response({"error": "Hisob bloklangan. Administratorga murojaat qiling."}, 403)
 
     if is_account_locked(user):
         return json_response({"error": "Hisob vaqtincha bloklangan. Keyinroq urinib ko'ring."}, 423)
@@ -77,7 +85,7 @@ def login(request):
 
     profile_id = profile_id_for(user["id"], user["role"])
     resp = json_response(user_to_response(user, profile_id))
-    set_session_cookie(resp, token)
+    set_session_cookie(resp, token, secure=request.is_secure())
     return resp
 
 
@@ -174,6 +182,8 @@ def change_password(request):
     new_pass = body.get("newPassword", "")
     if not current or not new_pass:
         return json_response({"error": "Barcha maydonlar majburiy"}, 400)
+    if len(new_pass) < 8:
+        return json_response({"error": "Yangi parol kamida 8 belgidan iborat bo'lishi kerak"}, 400)
 
     if not verify_password(current, request.user_obj["password_hash"]):
         return json_response({"error": "Joriy parol noto'g'ri"}, 400)

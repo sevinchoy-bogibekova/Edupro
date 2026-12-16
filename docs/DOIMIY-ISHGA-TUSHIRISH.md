@@ -160,6 +160,70 @@ edupro.uz {
 
 ---
 
+## Variant D — tezkor tashqi havola (tunnel, deploy shart emas)
+
+Agar server shu kompyuterda qolsa, lekin **boshqa joydan** ham kirish kerak bo'lsa,
+Cloudflare Tunnel yoki ngrok ishlatish mumkin. Bu eng tez yo'l:
+
+```powershell
+# Cloudflare Tunnel (bepul, doimiyroq)
+winget install --id Cloudflare.cloudflared
+cloudflared tunnel --url http://localhost:5000
+```
+
+Yoki:
+
+```powershell
+# ngrok (bepul tarifda manzil vaqtincha o'zgaradi)
+ngrok http 5000
+```
+
+Buyruq chiqargan `https://...` manzilni launcher'ga kiriting. Kompyuter o'chsa
+havola ham ishlamaydi — bu vaqtinchalik yechim. Doimiy ishlash uchun Variant B
+yoki C.
+
+---
+
+## Ko'p markazli ishlash (multi-tenant)
+
+Bitta sayt va bitta baza bir nechta o'quv markazlariga xizmat qiladi.
+
+### Sayt egasi (owner)
+
+1. `owner` bilan kiring.
+2. **Markazlar** → **Yangi markaz**.
+3. Markaz nomi, oylik **abonent to'lovi**, admin ismi va login/parolini kiriting.
+   Login/parol bo'sh qoldirilsa, tizim o'zi noyob login va kuchli parol yaratadi.
+4. Saqlangach login/parol **bir marta** ko'rsatiladi — nusxalab oling.
+5. Markaz kartasiga bosing — ichkarida **Umumiy, O'quvchilar, O'qituvchilar,
+   Guruhlar, Fanlar, To'lovlar, Natijalar** bo'limlari ochiladi.
+6. **Daromad paneli**da barcha markazlar bo'yicha tushum, abonent, o'rtacha baho,
+   davomat va **natijalar reytingi** ko'rinadi.
+7. **Hisoblar** bo'limida har bir hisobning markazini o'zgartirish mumkin.
+8. **Amallar tarixi**da owner barcha amallarni, shu jumladan o'z amallarini ko'radi.
+
+Owner uchun alohida "o'quvchilar/o'qituvchilar/testlar" menyusi yo'q — bular
+markaz ichidagi dashboardda.
+
+### Markaz administratori
+
+- Faqat **o'z markazi** o'quvchilari, guruhlari, o'qituvchilari, to'lovlari va
+  hisobotlarini ko'radi.
+- Boshqa markaz ma'lumotiga API darajasida ham ruxsat yo'q (403).
+- **Owner hisobini va owner amallarini ko'rmaydi** — foydalanuvchilar ro'yxatida
+  ham, amallar tarixida ham, bosh sahifa faoliyatida ham.
+- Barcha loginlar (admin, o'qituvchi, o'quvchi, ota-ona, qabulxona) **butun tizim
+  bo'yicha noyob**. Bir xil login ikki marta yaratilmaydi (katta/kichik harf
+  farqisiz tekshiriladi).
+
+### Markazni o'chirish
+
+Markazda o'quvchi yoki guruh bo'lsa, o'chirish bloklanadi. Avval ularni boshqa
+markazga o'tkazing. Markaz o'chirilganda unga bog'langan hisoblar **bloklanadi**
+(`is_active=false`) — ular markazsiz "global" hisobga aylanib qolmaydi.
+
+---
+
 ## Xavfsizlik (majburiy)
 
 Sayt internetga chiqsa, standart parollarni **albatta** o'zgartiring:
@@ -170,3 +234,31 @@ Sayt internetga chiqsa, standart parollarni **albatta** o'zgartiring:
 | `admin` | `Admin@12345`    |
 
 Parolni `Profil` sahifasidan yoki admin panel orqali yangilang.
+
+### Nimalar allaqachon himoyalangan
+
+- Parollar bcrypt bilan shifrlangan holda saqlanadi.
+- Sessiya cookie'si `HttpOnly` + `SameSite=Lax`; HTTPS bo'lsa `Secure` ham qo'shiladi.
+- 5 marta noto'g'ri parol kiritilsa, hisob 15 daqiqaga bloklanadi.
+- Boshqa domendan kelgan yozuv so'rovlari (CSRF) rad etiladi.
+- Har bir markaz faqat o'z ma'lumotini ko'radi (API darajasida ham).
+- Owner hisobi va amallari markaz administratorlariga ko'rinmaydi.
+- Barcha muhim amallar "Amallar tarixi"da saqlanadi.
+
+### HTTPS (tashqi havola uchun majburiy)
+
+Lokal Wi-Fi'dagi `http://IP:5000` yopiq tarmoq uchun qabul qilinadi, lekin
+internetga chiqarsangiz **albatta HTTPS** ishlating (Variant B, C yoki D).
+Tizim proksi ortidagi HTTPS'ni `X-Forwarded-Proto` orqali to'g'ri taniydi.
+
+### Zaxira nusxa (backup)
+
+```powershell
+# Har kuni qo'lda yoki Task Scheduler orqali:
+& "C:\Program Files\PostgreSQL\bin\pg_dump.exe" -U postgres -d edupro -Fc -f "D:\Edupro\backups\edupro-$(Get-Date -Format yyyy-MM-dd).dump"
+```
+
+Zaxira fayllarini boshqa disk yoki bulutga ham ko'chirib qo'ying.
+
+To'liq baholash va ustuvor tuzatishlar ro'yxati:
+[`XAVFSIZLIK-BAHOLASH.md`](./XAVFSIZLIK-BAHOLASH.md).

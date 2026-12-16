@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Shield, KeyRound, Users, Clock, Pencil, Plus } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
+import { useAuth } from "@/components/auth-provider";
 
 // Foydalanuvchi API uchun to'g'ridan-to'g'ri fetch
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -36,7 +37,11 @@ type UserRecord = {
   phone: string | null;
   lastLogin: string | null;
   isActive: boolean | null;
+  centerId: number | null;
+  centerName: string | null;
 };
+
+type CenterOption = { id: number; name: string; isActive: boolean };
 
 const roleLabels: Record<string, string> = {
   owner: "Sayt egasi",
@@ -56,16 +61,33 @@ const roleBadgeClass: Record<string, string> = {
   receptionist: "bg-violet-100 text-violet-700 border-violet-200",
 };
 
+const emptyCreateForm = {
+  firstName: "", lastName: "", username: "", password: "",
+  role: "receptionist", phone: "", centerId: "",
+};
+
 export default function AdminUsersPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isOwner = user?.role === "owner";
   const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
   const [newUsername, setNewUsername] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [search, setSearch] = useState("");
+  const [centerFilter, setCenterFilter] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
-  const [createForm, setCreateForm] = useState({ firstName: "", lastName: "", username: "", password: "", role: "receptionist", phone: "" });
+  const [createForm, setCreateForm] = useState({ ...emptyCreateForm });
+  const [generatedCredentials, setGeneratedCredentials] = useState<{
+    username: string; password: string;
+  } | null>(null);
+
+  const { data: centers = [] } = useQuery<CenterOption[]>({
+    queryKey: ["owner-centers"],
+    queryFn: () => apiFetch("/api/owner/centers"),
+    enabled: isOwner,
+  });
 
   const { data: users = [], isLoading } = useQuery<UserRecord[]>({
     queryKey: ["admin-users"],
@@ -105,16 +127,39 @@ export default function AdminUsersPage() {
     },
   });
 
+  const updateCenterMutation = useMutation({
+    mutationFn: ({ id, centerId }: { id: number; centerId: number | null }) =>
+      apiFetch(`/api/users/${id}/center`, {
+        method: "PATCH",
+        body: JSON.stringify({ centerId }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({ title: "Markaz yangilandi" });
+    },
+    onError: (err: Error) =>
+      toast({ title: "Xatolik", description: err.message, variant: "destructive" }),
+  });
+
   const createUserMutation = useMutation({
     mutationFn: () => apiFetch("/api/users", {
       method: "POST",
-      body: JSON.stringify(createForm),
+      body: JSON.stringify({
+        ...createForm,
+        centerId: createForm.centerId ? Number(createForm.centerId) : null,
+      }),
     }),
-    onSuccess: () => {
+    onSuccess: (created: { username?: string; generatedPassword?: string }) => {
       queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       toast({ title: "✅ Foydalanuvchi yaratildi" });
+      if (created?.generatedPassword) {
+        setGeneratedCredentials({
+          username: created.username || "",
+          password: created.generatedPassword,
+        });
+      }
       setCreateOpen(false);
-      setCreateForm({ firstName: "", lastName: "", username: "", password: "", role: "receptionist", phone: "" });
+      setCreateForm({ ...emptyCreateForm });
     },
     onError: (err: Error) => toast({ title: "Xatolik", description: err.message, variant: "destructive" }),
   });
@@ -156,11 +201,16 @@ export default function AdminUsersPage() {
 
   const filtered = users.filter((u) => {
     const q = search.toLowerCase();
+    if (centerFilter !== "all") {
+      if (centerFilter === "none" && u.centerId !== null) return false;
+      if (centerFilter !== "none" && String(u.centerId) !== centerFilter) return false;
+    }
     return (
       !q ||
       u.username.toLowerCase().includes(q) ||
       `${u.firstName} ${u.lastName}`.toLowerCase().includes(q) ||
-      u.role.toLowerCase().includes(q)
+      u.role.toLowerCase().includes(q) ||
+      (u.centerName || "").toLowerCase().includes(q)
     );
   });
 
@@ -201,12 +251,27 @@ export default function AdminUsersPage() {
               <Shield className="h-5 w-5 text-primary" />
               Login ma'lumotlari
             </CardTitle>
-            <Input
-              placeholder="Qidirish..."
-              className="w-full sm:w-64"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+              {isOwner && (
+                <select
+                  className="flex h-10 w-full rounded-md border bg-background px-3 text-sm sm:w-48"
+                  value={centerFilter}
+                  onChange={(e) => setCenterFilter(e.target.value)}
+                >
+                  <option value="all">Barcha markazlar</option>
+                  <option value="none">Markazsiz</option>
+                  {centers.map((c) => (
+                    <option key={c.id} value={String(c.id)}>{c.name}</option>
+                  ))}
+                </select>
+              )}
+              <Input
+                placeholder="Qidirish..."
+                className="w-full sm:w-64"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -216,6 +281,7 @@ export default function AdminUsersPage() {
                 <TableRow>
                   <TableHead>Ism Familiya</TableHead>
                   <TableHead>Role</TableHead>
+                  <TableHead>Markaz</TableHead>
                   <TableHead>Login</TableHead>
                   <TableHead>Oxirgi kirish</TableHead>
                   <TableHead className="text-right">Amallar</TableHead>
@@ -224,7 +290,7 @@ export default function AdminUsersPage() {
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center py-10 text-muted-foreground">
+                    <TableCell colSpan={6} className="text-center py-10 text-muted-foreground">
                       <div className="flex items-center justify-center gap-2">
                         <div className="animate-spin h-4 w-4 border-2 border-primary border-t-transparent rounded-full" />
                         Yuklanmoqda...
@@ -233,7 +299,7 @@ export default function AdminUsersPage() {
                   </TableRow>
                 ) : filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center py-10 text-muted-foreground">
+                    <TableCell colSpan={6} className="text-center py-10 text-muted-foreground">
                       Foydalanuvchi topilmadi
                     </TableCell>
                   </TableRow>
@@ -252,6 +318,28 @@ export default function AdminUsersPage() {
                         <span className={`text-xs font-semibold px-2 py-1 rounded-full border ${roleBadgeClass[user.role] || "bg-gray-100 text-gray-700"}`}>
                           {roleLabels[user.role] || user.role}
                         </span>
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {isOwner && user.role !== "owner" ? (
+                          <select
+                            className="h-8 w-[150px] rounded-md border bg-background px-2 text-xs"
+                            value={user.centerId ? String(user.centerId) : "none"}
+                            disabled={updateCenterMutation.isPending}
+                            onChange={(e) =>
+                              updateCenterMutation.mutate({
+                                id: user.id,
+                                centerId: e.target.value === "none" ? null : Number(e.target.value),
+                              })
+                            }
+                          >
+                            <option value="none">Markazsiz</option>
+                            {centers.map((c) => (
+                              <option key={c.id} value={String(c.id)}>{c.name}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          user.centerName || "—"
+                        )}
                       </TableCell>
                       <TableCell>
                         <code className="text-sm bg-muted px-2 py-0.5 rounded font-mono">
@@ -293,9 +381,9 @@ export default function AdminUsersPage() {
         </CardContent>
       </Card>
 
-      {/* Reset Password Dialog */}
+      {/* Yangi foydalanuvchi */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>Yangi foydalanuvchi</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
@@ -303,23 +391,95 @@ export default function AdminUsersPage() {
               <div className="space-y-2"><Label>Familiyasi</Label><Input value={createForm.lastName} onChange={(e) => setCreateForm({ ...createForm, lastName: e.target.value })} /></div>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2"><Label>Login</Label><Input value={createForm.username} onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })} /></div>
-              <div className="space-y-2"><Label>Parol</Label><Input type="password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} /></div>
+              <div className="space-y-2"><Label>Login</Label><Input value={createForm.username} onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })} placeholder="Avtomatik" /></div>
+              <div className="space-y-2"><Label>Parol</Label><Input type="text" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} placeholder="Avtomatik" /></div>
             </div>
-            <div className="space-y-2">
-              <Label>Rol</Label>
-              <select className="flex h-10 w-full rounded-md border bg-background px-3 text-sm" value={createForm.role} onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })}>
-                <option value="receptionist">Qabulxona</option>
-                <option value="teacher">O'qituvchi</option>
-                <option value="parent">Ota-ona</option>
-                <option value="admin">Administrator</option>
-              </select>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>Rol</Label>
+                <select className="flex h-10 w-full rounded-md border bg-background px-3 text-sm" value={createForm.role} onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })}>
+                  <option value="receptionist">Qabulxona</option>
+                  <option value="teacher">O'qituvchi</option>
+                  <option value="parent">Ota-ona</option>
+                  <option value="student">O'quvchi</option>
+                  <option value="admin">Administrator</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label>Markaz</Label>
+                {isOwner ? (
+                  <select
+                    className="flex h-10 w-full rounded-md border bg-background px-3 text-sm"
+                    value={createForm.centerId}
+                    onChange={(e) => setCreateForm({ ...createForm, centerId: e.target.value })}
+                  >
+                    <option value="">Tanlang...</option>
+                    {centers.map((c) => (
+                      <option key={c.id} value={String(c.id)}>{c.name}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="flex h-10 items-center rounded-md border bg-muted px-3 text-sm text-muted-foreground">
+                    Joriy markaz
+                  </div>
+                )}
+              </div>
             </div>
             <div className="space-y-2"><Label>Telefon</Label><Input value={createForm.phone} onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })} /></div>
+            <p className="text-xs text-muted-foreground">
+              Login barcha rollar bo'yicha noyob bo'lishi shart. Login yoki parol
+              bo'sh qoldirilsa, tizim avtomatik yaratadi va bir marta ko'rsatadi.
+            </p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Bekor qilish</Button>
-            <Button disabled={createUserMutation.isPending} onClick={() => createUserMutation.mutate()}>Saqlash</Button>
+            <Button
+              disabled={createUserMutation.isPending}
+              onClick={() => {
+                if (!createForm.firstName.trim() || !createForm.lastName.trim()) {
+                  toast({ title: "Xatolik", description: "Ism va familiya majburiy", variant: "destructive" });
+                  return;
+                }
+                if (createForm.password && createForm.password.length < 6) {
+                  toast({ title: "Xatolik", description: "Parol kamida 6 belgi", variant: "destructive" });
+                  return;
+                }
+                if (isOwner && createForm.role === "admin" && !createForm.centerId) {
+                  toast({ title: "Xatolik", description: "Administrator uchun markazni tanlang", variant: "destructive" });
+                  return;
+                }
+                createUserMutation.mutate();
+              }}
+            >
+              Saqlash
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Yaratilgan login/parol */}
+      <Dialog open={!!generatedCredentials} onOpenChange={(open) => !open && setGeneratedCredentials(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-primary" />
+              Kirish ma'lumotlari
+            </DialogTitle>
+          </DialogHeader>
+          {generatedCredentials && (
+            <div className="space-y-2 rounded-lg border bg-muted/50 p-4 text-sm">
+              <div>
+                <span className="text-muted-foreground">Login: </span>
+                <code className="font-mono font-semibold">{generatedCredentials.username}</code>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Parol: </span>
+                <code className="font-mono font-semibold">{generatedCredentials.password}</code>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setGeneratedCredentials(null)}>Yopish</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

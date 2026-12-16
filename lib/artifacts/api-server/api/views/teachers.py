@@ -5,7 +5,19 @@ from django.views.decorators.http import require_http_methods
 from django.db import connection, transaction
 from django.db.utils import IntegrityError
 from django.http import HttpResponse
-from api.utils import require_auth, require_role, log_action, describe_fields, fetchall_dict, fetchone_dict, hash_password, json_response
+from api.utils import (
+    require_auth, require_role, log_action, describe_fields, fetchall_dict,
+    fetchone_dict, hash_password, json_response, center_scope, unique_username,
+)
+
+
+def teacher_scope_where(request, params):
+    center_id = center_scope(request)
+    if center_id is None:
+        return None
+    params.extend([center_id, center_id])
+    return ("(u.center_id=%s OR EXISTS (SELECT 1 FROM groups g2 "
+            "WHERE g2.teacher_id=t.id AND g2.center_id=%s))")
  
  
 def teacher_view_query(where="", params=None):
@@ -46,7 +58,9 @@ def row_to_view(row):
 @require_http_methods(["GET"])
 @require_auth
 def list_teachers(request):
-    rows = teacher_view_query()
+    params = []
+    cond = teacher_scope_where(request, params)
+    rows = teacher_view_query(cond or "", params)
     return json_response([row_to_view(r) for r in rows])
  
  
@@ -54,7 +68,10 @@ def list_teachers(request):
 @require_http_methods(["GET"])
 @require_auth
 def get_teacher(request, pk):
-    rows = teacher_view_query("t.id=%s", [pk])
+    params = []
+    cond = teacher_scope_where(request, params)
+    where = "t.id=%s" + (f" AND {cond}" if cond else "")
+    rows = teacher_view_query(where, [pk] + params)
     if not rows:
         return json_response({"error": "Teacher not found"}, 404)
     return json_response(row_to_view(rows[0]))
@@ -76,14 +93,24 @@ def create_teacher(request):
             return json_response({"error": f"{f} majburiy"}, 400)
  
     pw_hash = hash_password(body["password"])
+    center_id = center_scope(request)
+    username = str(body["username"]).strip().lower()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT 1 FROM users WHERE LOWER(username)=LOWER(%s)", [username]
+        )
+        if cursor.fetchone():
+            return json_response({"error": "Bu login band, boshqasini tanlang"}, 409)
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """INSERT INTO users (username, password_hash, role, first_name, last_name, phone, email)
-                       VALUES (%s,%s,'teacher',%s,%s,%s,%s) RETURNING id""",
-                    [body["username"], pw_hash, body["firstName"], body["lastName"],
-                     body.get("phone"), body.get("email")],
+                    """INSERT INTO users
+                           (username, password_hash, role, first_name, last_name,
+                            phone, email, center_id)
+                       VALUES (%s,%s,'teacher',%s,%s,%s,%s,%s) RETURNING id""",
+                    [username, pw_hash, body["firstName"], body["lastName"],
+                     body.get("phone"), body.get("email"), center_id],
                 )
                 user_id = cursor.fetchone()[0]
                 cursor.execute(
@@ -111,8 +138,15 @@ def update_teacher(request, pk):
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
  
+    params = []
+    cond = teacher_scope_where(request, params)
+    where = "t.id=%s" + (f" AND {cond}" if cond else "")
     with connection.cursor() as cursor:
-        cursor.execute("SELECT user_id FROM teachers WHERE id=%s", [pk])
+        cursor.execute(
+            "SELECT t.user_id FROM teachers t JOIN users u ON u.id=t.user_id "
+            "WHERE " + where,
+            [pk] + params,
+        )
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Teacher not found"}, 404)
@@ -153,11 +187,15 @@ def update_teacher(request, pk):
 @require_auth
 @require_role("admin")
 def delete_teacher(request, pk):
+    params = []
+    cond = teacher_scope_where(request, params)
+    where = "t.id=%s" + (f" AND {cond}" if cond else "")
     with connection.cursor() as cursor:
         cursor.execute(
             """SELECT t.user_id, u.first_name, u.last_name FROM teachers t
-               JOIN users u ON u.id=t.user_id WHERE t.id=%s""",
-            [pk],
+               JOIN users u ON u.id=t.user_id
+               WHERE """ + where,
+            [pk] + params,
         )
         row = cursor.fetchone()
     if not row:

@@ -3,7 +3,9 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.db import connection
 from datetime import date
-from api.utils import require_auth, require_role, fetchall_dict, json_response
+from api.utils import (
+    require_auth, require_role, fetchall_dict, json_response, center_scope,
+)
  
  
 @csrf_exempt
@@ -11,18 +13,59 @@ from api.utils import require_auth, require_role, fetchall_dict, json_response
 @require_auth
 @require_role("admin")
 def admin_dashboard(request):
+    center_id = center_scope(request)
+
+    def scope(expr):
+        if center_id is None:
+            return "", []
+        return f" WHERE {expr}=%s", [center_id]
+
     with connection.cursor() as cursor:
-        cursor.execute("SELECT COUNT(*)::int FROM students")
+        where, params = scope("COALESCE(st.center_id, g.center_id)")
+        cursor.execute(
+            "SELECT COUNT(*)::int FROM students st "
+            "LEFT JOIN groups g ON g.id=st.group_id" + where,
+            params,
+        )
         total_students = cursor.fetchone()[0]
-        cursor.execute("SELECT COUNT(*)::int FROM teachers")
+
+        where, params = scope("u.center_id")
+        cursor.execute(
+            "SELECT COUNT(*)::int FROM teachers t "
+            "JOIN users u ON u.id=t.user_id" + where,
+            params,
+        )
         total_teachers = cursor.fetchone()[0]
-        cursor.execute("SELECT COUNT(*)::int FROM parents")
+
+        parent_cond = " AND st.parent_id IS NOT NULL"
+        params = []
+        if center_id is not None:
+            parent_cond += " AND COALESCE(st.center_id, g.center_id)=%s"
+            params.append(center_id)
+        cursor.execute(
+            "SELECT COUNT(DISTINCT st.parent_id)::int FROM students st "
+            "LEFT JOIN groups g ON g.id=st.group_id WHERE TRUE" + parent_cond,
+            params,
+        )
         total_parents = cursor.fetchone()[0]
-        cursor.execute("SELECT COUNT(*)::int FROM groups")
+
+        where, params = scope("g.center_id")
+        cursor.execute("SELECT COUNT(*)::int FROM groups g" + where, params)
         total_groups = cursor.fetchone()[0]
  
         today = str(date.today())
-        cursor.execute("SELECT status FROM attendance WHERE date=%s", [today])
+        att_cond = ""
+        att_params = [today]
+        if center_id is not None:
+            att_cond = " AND COALESCE(st.center_id, g.center_id)=%s"
+            att_params.append(center_id)
+        cursor.execute(
+            "SELECT a.status FROM attendance a "
+            "JOIN students st ON st.id=a.student_id "
+            "LEFT JOIN groups g ON g.id=st.group_id "
+            "WHERE a.date=%s" + att_cond,
+            att_params,
+        )
         today_att = cursor.fetchall()
         if today_att:
             present = sum(1 for r in today_att if r[0] in ("present", "late"))
@@ -30,7 +73,13 @@ def admin_dashboard(request):
         else:
             today_rate = 0
  
-        cursor.execute("SELECT status FROM payments")
+        where, params = scope("COALESCE(st.center_id, g.center_id)")
+        cursor.execute(
+            "SELECT p.status FROM payments p "
+            "JOIN students st ON st.id=p.student_id "
+            "LEFT JOIN groups g ON g.id=st.group_id" + where,
+            params,
+        )
         payments = cursor.fetchall()
         payment_stats = {
             "paid": sum(1 for p in payments if p[0] == "paid"),
@@ -38,12 +87,22 @@ def admin_dashboard(request):
             "partial": sum(1 for p in payments if p[0] == "partial"),
         }
  
+        activity_cond = (
+            "COALESCE(al.role, u.role::text) <> 'owner' "
+            "AND (al.user_id IS NULL OR u.role <> 'owner')"
+        )
+        act_params = []
+        if center_id is not None:
+            activity_cond += " AND u.center_id=%s"
+            act_params.append(center_id)
         cursor.execute(
             """SELECT al.id, al.user_id, u.first_name, u.last_name,
                       al.role, al.action, al.details, al.ip_address, al.created_at
                FROM audit_logs al
                LEFT JOIN users u ON u.id=al.user_id
-               ORDER BY al.created_at DESC LIMIT 20"""
+               WHERE """ + activity_cond + """
+               ORDER BY al.created_at DESC LIMIT 20""",
+            act_params,
         )
         activity_rows = cursor.fetchall()
  

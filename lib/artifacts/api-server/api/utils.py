@@ -1,5 +1,8 @@
 import os
+import re
 import secrets
+from urllib.parse import urlparse
+
 import bcrypt
 from datetime import datetime, timedelta, timezone, date
 from functools import wraps
@@ -29,10 +32,52 @@ MAX_FAILED_ATTEMPTS = 5
 LOCK_DURATION_MINUTES = 15
  
  
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def origin_is_allowed(request) -> bool:
+    """CSRF himoyasi: yozuv so'rovlari faqat o'z domenidan kelishi kerak.
+
+    `Origin` sarlavhasi bo'lmasa (masalan, ba'zi mobil WebView yoki CLI)
+    so'rovga ruxsat beriladi — cookie `SameSite=Lax` bilan himoyalangan.
+    """
+    origin = request.META.get("HTTP_ORIGIN")
+    if not origin:
+        return True
+    origin = origin.strip().lower()
+    parsed = urlparse(origin)
+    if not parsed.netloc:
+        return False
+    host = request.get_host().lower()
+    if parsed.netloc == host:
+        return True
+    # Ilova (APK) ichki WebView manzillari.
+    if parsed.scheme in ("file", "capacitor", "ionic") and parsed.netloc in (
+        "", "localhost"
+    ):
+        return True
+    trusted = {
+        "capacitor://localhost",
+        "ionic://localhost",
+        "http://localhost",
+        "https://localhost",
+    }
+    trusted.update(
+        o.strip().lower().rstrip("/")
+        for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
+        if o.strip()
+    )
+    return origin in trusted
+
+
 def require_auth(view_func):
     """Decorator: ensure user is authenticated."""
     @wraps(view_func)
     def wrapper(request, *args, **kwargs):
+        if request.method in UNSAFE_METHODS and not origin_is_allowed(request):
+            return JsonResponse(
+                {"error": "Cross-origin so'rov rad etildi"}, status=403
+            )
         if not request.user_obj:
             return JsonResponse({"error": "Not authenticated"}, status=401)
         return view_func(request, *args, **kwargs)
@@ -82,14 +127,20 @@ def destroy_session(token: str):
         cursor.execute("DELETE FROM sessions WHERE token = %s", [token])
  
  
-def set_session_cookie(response, token: str):
+def set_session_cookie(response, token: str, secure: bool = False):
+    """Sessiya cookie'sini o'rnatadi.
+
+    `secure` faqat HTTPS ulanishda True bo'ladi. Ilgari NODE_ENV=production
+    bo'lganda har doim True edi — bu esa lokal Wi-Fi'dagi `http://IP:5000`
+    orqali kirishda cookie saqlanmay, login ishlamasligiga olib kelardi.
+    """
     response.set_cookie(
         SESSION_COOKIE,
         token,
         max_age=SESSION_TTL_DAYS * 24 * 3600,
         httponly=True,
         samesite="Lax",
-        secure=(os.environ.get("NODE_ENV") == "production"),
+        secure=secure,
         path="/",
     )
  
@@ -165,6 +216,74 @@ def log_action(request, action: str, details: str = None):
         )
  
  
+def is_owner(request) -> bool:
+    user = getattr(request, "user_obj", None) or {}
+    return user.get("role") == "owner"
+
+
+def center_scope(request):
+    """Foydalanuvchi bog'langan markaz.
+
+    `owner` va markazga bog'lanmagan eski administratorlar uchun `None`
+    (ya'ni barcha markazlar bo'yicha to'liq ko'rish huquqi) qaytadi.
+    Markaz administratori uchun esa uning `center_id` qiymati.
+    """
+    user = getattr(request, "user_obj", None) or {}
+    if not user or user.get("role") == "owner":
+        return None
+    return user.get("centerId")
+
+
+def scope_condition(request, expression, params, allow_unassigned=False):
+    """Markaz administratori uchun WHERE sharti qo'shadi.
+
+    `expression` - SQL ifoda (masalan "COALESCE(st.center_id, g.center_id)").
+    Shart qo'shilsa `params` ga qiymat qo'shiladi.
+    `allow_unassigned=True` bo'lsa markazga biriktirilmagan yozuvlar ham
+    ko'rinadi (masalan, yangi qo'shilgan o'quvchilarni biriktirish uchun).
+    """
+    center_id = center_scope(request)
+    if center_id is None:
+        return None
+    if allow_unassigned:
+        params.extend([center_id, center_id])
+        return f"({expression}=%s OR {expression} IS NULL)"
+    params.append(center_id)
+    return f"{expression}=%s"
+
+
+def slugify(value, fallback="user"):
+    value = re.sub(r"[^a-z0-9]+", "_", (value or "").lower()).strip("_")
+    return value[:28] or fallback
+
+
+def unique_username(cursor, base, exclude_user_id=None):
+    """Barcha rollar bo'yicha takrorlanmaydigan login yaratadi."""
+    base = slugify(base)
+    candidate = base
+    i = 1
+    while True:
+        if exclude_user_id:
+            cursor.execute(
+                "SELECT 1 FROM users WHERE LOWER(username)=LOWER(%s) AND id<>%s",
+                [candidate, exclude_user_id],
+            )
+        else:
+            cursor.execute(
+                "SELECT 1 FROM users WHERE LOWER(username)=LOWER(%s)", [candidate]
+            )
+        if not cursor.fetchone():
+            return candidate
+        i += 1
+        candidate = f"{base}{i}"
+
+
+def generate_password(length=10):
+    """O'qish oson, ishonchli tasodifiy parol."""
+    alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
 def profile_id_for(user_id: int, role: str):
     with connection.cursor() as cursor:
         if role == "teacher":
