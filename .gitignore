@@ -71,3 +71,7 @@ keystore.properties
 
 # Loyiha ildizidagi vaqtinchalik APK nusxalari
 /*.apk
+
+# maxfiy fayllar va zaxira nusxalar
+.env
+backups/

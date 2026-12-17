@@ -1,6 +1,6 @@
 # EduPro — xavfsizlik bahosi (audit hisoboti)
 
-Sana: 2026-12-16
+Sana: 2026-12-16 (yangilangan: 2026-12-17)
 Tekshirilgan tizim: EduPro LMS (Django API + React frontend + PostgreSQL)
 Tekshiruv usuli: kod tahlili + jonli serverda amaliy testlar (curl / PowerShell /
 headless Chrome), ko'p markazli (multi-tenant) stsenariylar bilan.
@@ -11,13 +11,13 @@ headless Chrome), ko'p markazli (multi-tenant) stsenariylar bilan.
 
 | Holat | Baho | Izoh |
 |---|---|---|
-| Hozirgi holat (lokal Wi-Fi, HTTP) | **80%** | Yopiq tarmoqda ishlash uchun yetarli darajada xavfsiz |
+| Hozirgi holat (lokal Wi-Fi, HTTP) | **84%** | Yopiq tarmoqda ishlash uchun yetarli darajada xavfsiz |
 | Internetga to'g'ridan-to'g'ri chiqarilsa (TLS'siz) | **62%** | Trafik shifrlanmaydi — bu eng katta kamchilik |
 | HTTPS (tunnel/VPS) + parol almashtirilgach | **92%** | Tavsiya etilgan maqsad |
 
 **Xulosa:** kod darajasidagi himoya (autentifikatsiya, huquqlar, markazlar
-izolyatsiyasi, audit) kuchli. Asosiy kamchiliklar **infratuzilma** bilan bog'liq:
-HTTPS yo'qligi, avtomatik zaxira nusxasi yo'qligi va boshlang'ich parol.
+izolyatsiyasi, audit) kuchli. Avtomatik kunlik zaxira endi yoqilgan. Asosiy
+kamchiliklar: HTTPS yo'qligi (lokal HTTP) va boshlang'ich parol.
 
 ---
 
@@ -31,7 +31,7 @@ HTTPS yo'qligi, avtomatik zaxira nusxasi yo'qligi va boshlang'ich parol.
 | Cookie / CSRF / CORS | 90% | HttpOnly, SameSite=Lax, HTTPS'da Secure, Origin tekshiruvi |
 | SQL injection / XSS / validatsiya | 92% | Barcha so'rovlar parametrlangan, React escaping |
 | Audit va kuzatuv | 88% | To'liq amallar tarixi, muvaffaqiyatsiz loginlar yoziladi |
-| Zaxira nusxa (backup) | 45% | Faqat qo'lda `pg_dump`, avtomatik emas |
+| Zaxira nusxa (backup) | 90% | Kunlik avtomatik Task Scheduler vazifasi (03:00, 14 kun) |
 | Operatsion sozlamalar (secret, host, debug) | 85% | Random SECRET_KEY, ALLOWED_HOSTS, production CORS |
 | Parol siyosati | 75% | Minimal uzunlik 8 (barcha endpointlarda), 2FA yo'q |
 
@@ -83,8 +83,13 @@ HTTPS yo'qligi, avtomatik zaxira nusxasi yo'qligi va boshlang'ich parol.
 2. **HTTPS'ga o'tish.** Lokal HTTP'da parol va sessiya ochiq matnda ketadi.
    Yechim: `cloudflared tunnel --url http://localhost:5000` (bepul) yoki VPS +
    Nginx/Caddy. Tizim allaqachon `X-Forwarded-Proto`ni to'g'ri taniydi.
-3. **Avtomatik kunlik zaxira.** `pg_dump`ni Windows Task Scheduler'ga qo'shish:
-   har kuni `edupro-YYYY-MM-DD.dump`, 14 kun saqlash.
+3. **Avtomatik kunlik zaxira** — *bajarildi*: `install-backup-task.ps1` bilan
+   kunlik 03:00 vazifasi o'rnatildi, `manage.py backup_db` ishlaydi (tekshirildi:
+   `LastTaskResult = 0`, `backups\edupro-*.dump` yaratildi, eskilari tozalanadi).
+4. **`.env` maxfiyligi** — *bajarildi*: `.env` git kuzatuvidan chiqarildi va
+   `.gitignore`ga qo'shildi (`backups/` ham). Eslatma: `.env` avval `origin/main`
+   tarixida bo'lgan — agar repo ommaviy bo'lgan bo'lsa, `DATABASE_URL` paroli,
+   `SESSION_SECRET` va `GEMINI_API_KEY`ni almashtirish tavsiya etiladi.
 
 ### P2 — keyingi bosqich
 4. **Parol siyosati** — *bajarildi*: endi barcha joyda minimal 8 belgi.
@@ -119,8 +124,8 @@ HTTPS yo'qligi, avtomatik zaxira nusxasi yo'qligi va boshlang'ich parol.
 
 1. Owner parolini almashtirish.
 2. Cloudflare Tunnel yoki VPS orqali HTTPS bilan chiqarish.
-3. Kunlik avtomatik zaxirani yoqish.
+3. ~~Kunlik avtomatik zaxirani yoqish.~~ — bajarildi (03:00, `EduPro LMS Backup`).
 4. Har oyda bitta xavfsizlik tekshiruvi (ushbu hujjatdagi testlarni takrorlash).
 
-Shu 3 qadam bajarilsa, tizim bahosi **92%** ga chiqadi va haqiqiy tijoriy
-foydalanish uchun yetarli bo'ladi.
+Shu 2 qadam (parol + HTTPS) bajarilsa, tizim bahosi **92%** ga chiqadi va haqiqiy
+tijoriy foydalanish uchun yetarli bo'ladi.

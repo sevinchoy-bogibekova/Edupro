@@ -253,12 +253,46 @@ Tizim proksi ortidagi HTTPS'ni `X-Forwarded-Proto` orqali to'g'ri taniydi.
 
 ### Zaxira nusxa (backup)
 
+Kunlik avtomatik zaxirani yoqish (bir marta):
+
 ```powershell
-# Har kuni qo'lda yoki Task Scheduler orqali:
-& "C:\Program Files\PostgreSQL\bin\pg_dump.exe" -U postgres -d edupro -Fc -f "D:\Edupro\backups\edupro-$(Get-Date -Format yyyy-MM-dd).dump"
+cd D:\Edupro
+powershell -ExecutionPolicy Bypass -File .\scripts\mobile\install-backup-task.ps1
+```
+
+Bu Windows Task Scheduler'ga **"EduPro LMS Backup"** vazifasini qo'shadi:
+
+- har kuni soat **03:00** da bazadan zaxira oladi
+- fayllar: `D:\Edupro\backups\edupro-YYYY-MM-DD_HHMMSS.dump`
+- oxirgi **14** ta nusxa saqlanadi, eskilari o'chiriladi
+- jurnal: `D:\Edupro\logs\backup.log`
+- PowerShell oynasi ochilmaydi (to'g'ridan-to'g'ri Python ishlaydi)
+
+Vaqtni o'zgartirish: `...install-backup-task.ps1 -Time "02:30"`
+O'chirish: `...install-backup-task.ps1 -Remove`
+
+Qo'lda zaxira olish:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\mobile\backup-db.ps1
+# yoki:
+cd D:\Edupro\lib\artifacts\api-server
+.\.venv\Scripts\python.exe manage.py backup_db
+```
+
+Zaxiradan tiklash:
+
+```powershell
+# Avval bazani to'xtatib (server o'chirilgan holda):
+& "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe" -U postgres -d edupro --clean --if-exists "D:\Edupro\backups\edupro-....dump"
 ```
 
 Zaxira fayllarini boshqa disk yoki bulutga ham ko'chirib qo'ying.
+
+> **Muhim:** `.env` faylida baza paroli va `SESSION_SECRET` bor. U git
+> kuzatuvidan chiqarildi (endi `.gitignore`da). Agar repo ilgari GitHub'ga
+> ochiq joylangan bo'lsa, `DATABASE_URL` parolini, `SESSION_SECRET` va
+> `GEMINI_API_KEY`ni almashtiring.
 
 To'liq baholash va ustuvor tuzatishlar ro'yxati:
 [`XAVFSIZLIK-BAHOLASH.md`](./XAVFSIZLIK-BAHOLASH.md).
