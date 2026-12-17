@@ -54,6 +54,10 @@ kamchiliklar: HTTPS yo'qligi (lokal HTTP) va boshlang'ich parol.
 | SQL so'rovlar | hammasi `%s` parametrli; `f-string` faqat sobit ustun nomlari uchun |
 | Django `manage.py check` | xatosiz |
 | TypeScript typecheck + Vite build | muvaffaqiyatli |
+| Kunlik zaxira vazifasi (`EduPro LMS Backup`) | **LastTaskResult = 0**, `edupro-*.dump` yaratildi |
+| Zaxiradan tiklash (`pg_restore`, vaqtinchalik baza) | muvaffaqiyatli: 17 user, 2 center, 5 student, 5 payment |
+| Hisobni markazga ko'chirish (`PATCH /api/users/<id>/center`) | 200 (1 → 3 → 1) |
+| Qisqa admin paroli (`POST /owner/centers/<id>/admin`) | **400 rad etildi** |
 
 ---
 
