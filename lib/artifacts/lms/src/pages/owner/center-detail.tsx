@@ -22,11 +22,12 @@ import {
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import {
   ArrowLeft, Banknote, BookOpen, Building2, CreditCard, GraduationCap,
-  KeyRound, Landmark, RefreshCw, Search, ShieldAlert, TrendingUp,
-  UserSquare, Users,
+  KeyRound, Landmark, MessageSquare, MessagesSquare, RefreshCw, Search,
+  ShieldAlert, Trash2, TrendingUp, UserSquare, Users,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { formatMonth } from "@/lib/payment-utils";
+import { format } from "date-fns";
 
 function formatUZS(amount: number): string {
   return (amount || 0).toLocaleString("uz-UZ").replace(/,/g, " ") + " so'm";
@@ -98,7 +99,7 @@ type CenterDetail = {
 
 type TabKey =
   | "umumiy" | "oquvchilar" | "oqituvchilar" | "guruhlar"
-  | "fanlar" | "tolovlar" | "natijalar";
+  | "fanlar" | "tolovlar" | "natijalar" | "chatlar";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "umumiy", label: "Umumiy" },
@@ -108,7 +109,71 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "fanlar", label: "Fanlar" },
   { key: "tolovlar", label: "To'lovlar" },
   { key: "natijalar", label: "Natijalar" },
+  { key: "chatlar", label: "Chatlar" },
 ];
+
+type GroupChatSummary = {
+  id: number;
+  name: string;
+  groupId: number;
+  groupName: string | null;
+  memberCount: number;
+  lastMessage: string | null;
+  lastMessageAt: string | null;
+};
+
+type ChatMessage = {
+  id: number;
+  senderName: string;
+  senderRole: string;
+  content: string | null;
+  mediaUrl?: string | null;
+  mediaType?: string | null;
+  createdAt: string | null;
+};
+
+type GroupChatDetail = {
+  id: number;
+  name: string;
+  messages: ChatMessage[];
+};
+
+type ThreadUser = { id: number; name: string; role: string };
+
+type Conversation = {
+  userA: ThreadUser;
+  userB: ThreadUser;
+  lastMessage: string | null;
+  lastAt: string | null;
+  messageCount: number;
+};
+
+type PrivateMessage = {
+  id: number;
+  fromUserId: number;
+  toUserId: number;
+  content: string;
+  createdAt: string | null;
+  senderName: string;
+};
+
+type PrivateThread = {
+  userA: ThreadUser;
+  userB: ThreadUser;
+  messages: PrivateMessage[];
+};
+
+async function deleteRequest(url: string): Promise<void> {
+  const res = await fetch(url, {
+    method: "DELETE",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok && res.status !== 204) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { error?: string })?.error || "O'chirib bo'lmadi");
+  }
+}
 
 const trendConfig = {
   revenue: { label: "Tushum", color: "hsl(var(--primary))" },
@@ -163,12 +228,31 @@ export default function OwnerCenterDetailPage() {
     username: string; password: string; created?: boolean;
   } | null>(null);
   const [adminForm, setAdminForm] = useState({ username: "", password: "" });
+  const [openChatId, setOpenChatId] = useState<number | null>(null);
+  const [openThread, setOpenThread] = useState<{ userA: ThreadUser; userB: ThreadUser } | null>(null);
 
   const { data, isLoading, isError, error, refetch } = useQuery<CenterDetail>({
     queryKey: ["owner-center", id],
     queryFn: () => api<CenterDetail>(`/api/owner/centers/${id}`),
     enabled: Boolean(id),
   });
+
+  const { data: groupChats = [], isLoading: chatsLoading } = useQuery<GroupChatSummary[]>({
+    queryKey: ["owner-center-chats", id],
+    queryFn: () => api<GroupChatSummary[]>(`/api/group-chats?centerId=${id}`),
+    enabled: Boolean(id) && tab === "chatlar",
+  });
+
+  const { data: conversations = [], isLoading: conversationsLoading } = useQuery<Conversation[]>({
+    queryKey: ["owner-center-conversations", id],
+    queryFn: () => api<Conversation[]>(`/api/owner/messages?centerId=${id}`),
+    enabled: Boolean(id) && tab === "chatlar",
+  });
+
+  const refreshChats = () => {
+    queryClient.invalidateQueries({ queryKey: ["owner-center-chats", id] });
+    queryClient.invalidateQueries({ queryKey: ["owner-center-conversations", id] });
+  };
 
   async function saveAdminCredentials() {
     setSaving(true);
@@ -282,7 +366,7 @@ export default function OwnerCenterDetailPage() {
     expected: row.expected,
   }));
 
-  const needsSearch = !["umumiy", "natijalar"].includes(tab);
+  const needsSearch = !["umumiy", "natijalar", "chatlar"].includes(tab);
 
   return (
     <div className="space-y-6">
@@ -602,6 +686,113 @@ export default function OwnerCenterDetailPage() {
         </div>
       )}
 
+      {tab === "chatlar" && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <MessagesSquare className="h-5 w-5 text-primary" />
+                Guruh chatlari
+              </CardTitle>
+              <CardDescription>
+                Markaz guruhlaridagi yozishmalar — keraksiz xabarlarni o'chirish mumkin
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {chatsLoading ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">Yuklanmoqda...</p>
+              ) : groupChats.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Guruh chatlari yo'q.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {groupChats.map((chat) => (
+                    <button
+                      key={chat.id}
+                      onClick={() => setOpenChatId(chat.id)}
+                      className="flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-muted/50"
+                    >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <Users className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">
+                          {chat.groupName || chat.name}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {chat.lastMessage || "Xabarlar yo'q"}
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {chat.memberCount} a'zo
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <MessageSquare className="h-5 w-5 text-primary" />
+                Shaxsiy yozishmalar
+              </CardTitle>
+              <CardDescription>
+                O'qituvchi, o'quvchi va ota-onalar o'rtasidagi yozishmalar
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {conversationsLoading ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">Yuklanmoqda...</p>
+              ) : conversations.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Shaxsiy yozishmalar yo'q.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {conversations.map((conv) => (
+                    <button
+                      key={`${conv.userA.id}-${conv.userB.id}`}
+                      onClick={() => setOpenThread({ userA: conv.userA, userB: conv.userB })}
+                      className="flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-muted/50"
+                    >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <MessageSquare className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">
+                          {conv.userA.name} ↔ {conv.userB.name}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {conv.lastMessage || "—"}
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {conv.messageCount} xabar
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      <GroupChatDialog
+        chatId={openChatId}
+        onClose={() => setOpenChatId(null)}
+        onChanged={refreshChats}
+      />
+      <PrivateThreadDialog
+        thread={openThread}
+        onClose={() => setOpenThread(null)}
+        onChanged={refreshChats}
+      />
+
       <Dialog open={credentialsOpen} onOpenChange={setCredentialsOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -762,5 +953,179 @@ function DataTable({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function GroupChatDialog({
+  chatId, onClose, onChanged,
+}: {
+  chatId: number | null;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const { data, isLoading, refetch } = useQuery<GroupChatDetail>({
+    queryKey: ["owner-chat-detail", chatId],
+    queryFn: () => api<GroupChatDetail>(`/api/group-chats/${chatId}`),
+    enabled: !!chatId,
+  });
+
+  async function remove(msgId: number) {
+    if (!confirm("Bu xabarni o'chirishni tasdiqlaysizmi?")) return;
+    setDeletingId(msgId);
+    try {
+      await deleteRequest(`/api/group-chats/messages/${msgId}`);
+      toast({ title: "Xabar o'chirildi" });
+      await refetch();
+      onChanged();
+    } catch (err) {
+      toast({
+        title: "Xatolik",
+        description: (err as Error).message,
+        variant: "destructive",
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  return (
+    <Dialog open={!!chatId} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{data?.name || "Guruh chati"}</DialogTitle>
+          <DialogDescription>Xabarlarni ko'rish va o'chirish</DialogDescription>
+        </DialogHeader>
+        <div className="max-h-[55vh] space-y-3 overflow-y-auto rounded-md border p-3">
+          {isLoading ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Yuklanmoqda...</p>
+          ) : !data?.messages?.length ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Xabarlar yo'q.</p>
+          ) : (
+            data.messages.map((m) => (
+              <div key={m.id} className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium">{m.senderName}</span>
+                    <span className="text-[10px] uppercase text-muted-foreground">
+                      {roleLabels[m.senderRole] || m.senderRole}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {m.createdAt ? format(new Date(m.createdAt), "dd.MM.yyyy HH:mm") : ""}
+                    </span>
+                  </div>
+                  {m.content && <div className="break-words text-sm">{m.content}</div>}
+                  {m.mediaUrl && (
+                    m.mediaType === "image" ? (
+                      <img src={m.mediaUrl} alt="" className="mt-1 max-h-40 rounded" />
+                    ) : (
+                      <a
+                        href={m.mediaUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-primary underline"
+                      >
+                        📎 Media
+                      </a>
+                    )
+                  )}
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 shrink-0 text-destructive"
+                  disabled={deletingId === m.id}
+                  onClick={() => remove(m.id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ))
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PrivateThreadDialog({
+  thread, onClose, onChanged,
+}: {
+  thread: { userA: ThreadUser; userB: ThreadUser } | null;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const { data, isLoading, refetch } = useQuery<PrivateThread>({
+    queryKey: ["owner-private-thread", thread?.userA.id, thread?.userB.id],
+    queryFn: () =>
+      api<PrivateThread>(
+        `/api/owner/messages/thread?userA=${thread!.userA.id}&userB=${thread!.userB.id}`,
+      ),
+    enabled: !!thread,
+  });
+
+  async function remove(msgId: number) {
+    if (!confirm("Bu xabarni o'chirishni tasdiqlaysizmi?")) return;
+    setDeletingId(msgId);
+    try {
+      await deleteRequest(`/api/owner/messages/${msgId}`);
+      toast({ title: "Xabar o'chirildi" });
+      await refetch();
+      onChanged();
+    } catch (err) {
+      toast({
+        title: "Xatolik",
+        description: (err as Error).message,
+        variant: "destructive",
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  return (
+    <Dialog open={!!thread} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>
+            {thread ? `${thread.userA.name} ↔ ${thread.userB.name}` : "Yozishma"}
+          </DialogTitle>
+          <DialogDescription>Shaxsiy yozishmalarni ko'rish va o'chirish</DialogDescription>
+        </DialogHeader>
+        <div className="max-h-[55vh] space-y-3 overflow-y-auto rounded-md border p-3">
+          {isLoading ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Yuklanmoqda...</p>
+          ) : !data?.messages?.length ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Xabarlar yo'q.</p>
+          ) : (
+            data.messages.map((m) => (
+              <div key={m.id} className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium">{m.senderName}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {m.createdAt ? format(new Date(m.createdAt), "dd.MM.yyyy HH:mm") : ""}
+                    </span>
+                  </div>
+                  <div className="break-words text-sm">{m.content}</div>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 shrink-0 text-destructive"
+                  disabled={deletingId === m.id}
+                  onClick={() => remove(m.id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ))
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

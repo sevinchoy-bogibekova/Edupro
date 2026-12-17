@@ -28,7 +28,7 @@ def _is_owner(request):
 def _load_target(cursor, user_id):
     cursor.execute(
         """SELECT u.id, u.username, u.role, u.first_name, u.last_name,
-                  u.center_id, c.name
+                  u.center_id, c.name, u.is_active
            FROM users u LEFT JOIN centers c ON c.id=u.center_id
            WHERE u.id=%s""",
         [user_id],
@@ -295,3 +295,76 @@ def update_user_center(request, pk):
     where = center_name if center_id else "markazsiz"
     log_action(request, "update_user_center", f"{label} → {where}")
     return json_response({"ok": True, "centerId": center_id})
+
+
+@csrf_exempt
+@require_http_methods(["PATCH"])
+@require_auth
+@require_admin_role
+def set_user_active(request, pk):
+    """Hisobni bloklash yoki blokdan chiqarish (owner — hamma, admin — o'z markazi).
+
+    Bloklanganda barcha sessiyalar darhol o'chiriladi — foydalanuvchi
+    qurilmalaridan chiqarib yuboriladi.
+    """
+    try:
+        body = json.loads(request.body)
+    except Exception:
+        return json_response({"error": "Invalid JSON"}, 400)
+
+    is_active = body.get("isActive")
+    if not isinstance(is_active, bool):
+        return json_response({"error": "isActive true/false bo'lishi kerak"}, 400)
+
+    with connection.cursor() as cursor:
+        target = _load_target(cursor, pk)
+        if not target:
+            return json_response({"error": "Foydalanuvchi topilmadi"}, 404)
+        if target[2] == "owner":
+            return json_response({"error": "Sayt egasi hisobini bloklab bo'lmaydi"}, 400)
+        if not _can_manage(request, target):
+            return json_response({"error": "Ruxsat etilmagan"}, 403)
+        if target[0] == (request.user_obj or {}).get("id"):
+            return json_response({"error": "O'z hisobingizni bloklay olmaysiz"}, 400)
+
+        cursor.execute("UPDATE users SET is_active=%s WHERE id=%s", [is_active, pk])
+        if not is_active:
+            cursor.execute("DELETE FROM sessions WHERE user_id=%s", [pk])
+        else:
+            # Blokdan chiqarilganda eski urinishlar hisobini ham tozalaymiz.
+            cursor.execute(
+                "UPDATE users SET failed_login_attempts=0, locked_until=NULL WHERE id=%s",
+                [pk],
+            )
+
+    label = f"{target[3]} {target[4]}".strip() or target[1]
+    log_action(
+        request,
+        "unblock_user" if is_active else "block_user",
+        f"{label} ({target[1]})",
+    )
+    return json_response({"ok": True, "isActive": is_active})
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_auth
+@require_admin_role
+def logout_user_sessions(request, pk):
+    """Foydalanuvchini barcha qurilmalardan chiqaradi (hisobni bloklamaydi)."""
+    with connection.cursor() as cursor:
+        target = _load_target(cursor, pk)
+        if not target:
+            return json_response({"error": "Foydalanuvchi topilmadi"}, 404)
+        if target[2] == "owner":
+            return json_response({"error": "Sayt egasi sessiyalarini o'chirib bo'lmaydi"}, 400)
+        if not _can_manage(request, target):
+            return json_response({"error": "Ruxsat etilmagan"}, 403)
+        if target[0] == (request.user_obj or {}).get("id"):
+            return json_response({"error": "O'zingizni bu usulda chiqara olmaysiz"}, 400)
+        cursor.execute("DELETE FROM sessions WHERE user_id=%s", [pk])
+        removed = cursor.rowcount
+
+    label = f"{target[3]} {target[4]}".strip() or target[1]
+    log_action(request, "force_logout", f"{label} ({target[1]}) — {removed} sessiya")
+    return json_response({"ok": True, "removedSessions": removed})

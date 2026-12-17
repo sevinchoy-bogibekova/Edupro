@@ -24,6 +24,8 @@ urlpatterns = [
     path("users/<int:pk>/reset-password", users.reset_password),
     path("users/<int:pk>/username", users.update_username),
     path("users/<int:pk>/center", users.update_user_center),
+    path("users/<int:pk>/active", users.set_user_active),
+    path("users/<int:pk>/logout-all", users.logout_user_sessions),
  
     # Subjects
     path("subjects", method_router(GET=subjects.list_subjects, POST=subjects.create_subject)),
@@ -172,4 +174,9 @@ urlpatterns = [
     path("owner/students", owner.owner_students),
     path("owner/students/<int:pk>/center", owner.assign_student_center),
     path("owner/payments", owner.owner_payments),
+
+    # Sayt egasi: shaxsiy yozishmalar nazorati
+    path("owner/messages", messages.owner_conversations),
+    path("owner/messages/thread", messages.owner_thread),
+    path("owner/messages/<int:pk>", messages.delete_private_message),
 ]

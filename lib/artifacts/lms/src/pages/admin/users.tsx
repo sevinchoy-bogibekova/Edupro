@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Shield, KeyRound, Users, Clock, Pencil, Plus } from "lucide-react";
+import { Shield, KeyRound, Users, Clock, Pencil, Plus, Ban, CheckCircle2, LogOut } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { useAuth } from "@/components/auth-provider";
@@ -71,6 +71,7 @@ export default function AdminUsersPage() {
   const { toast } = useToast();
   const { user } = useAuth();
   const isOwner = user?.role === "owner";
+  const myId = user?.id;
   const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
   const [newUsername, setNewUsername] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -141,6 +142,37 @@ export default function AdminUsersPage() {
       toast({ title: "Xatolik", description: err.message, variant: "destructive" }),
   });
 
+  const activeMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: number; isActive: boolean }) =>
+      apiFetch(`/api/users/${id}/active`, {
+        method: "PATCH",
+        body: JSON.stringify({ isActive }),
+      }),
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({
+        title: vars.isActive ? "Hisob faollashtirildi" : "Hisob bloklandi",
+        description: vars.isActive ? undefined : "Foydalanuvchi barcha qurilmalardan chiqarildi.",
+      });
+    },
+    onError: (err: Error) =>
+      toast({ title: "Xatolik", description: err.message, variant: "destructive" }),
+  });
+
+  const forceLogoutMutation = useMutation({
+    mutationFn: (id: number) =>
+      apiFetch(`/api/users/${id}/logout-all`, { method: "POST", body: JSON.stringify({}) }),
+    onSuccess: (data: { removedSessions?: number }) => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({
+        title: "Barcha qurilmalardan chiqarildi",
+        description: `${data?.removedSessions ?? 0} ta sessiya o'chirildi.`,
+      });
+    },
+    onError: (err: Error) =>
+      toast({ title: "Xatolik", description: err.message, variant: "destructive" }),
+  });
+
   const createUserMutation = useMutation({
     mutationFn: () => apiFetch("/api/users", {
       method: "POST",
@@ -179,8 +211,8 @@ export default function AdminUsersPage() {
       return;
     }
     if (passwordChanged) {
-      if (!newPassword || newPassword.length < 6) {
-        toast({ title: "Xatolik", description: "Parol kamida 6 belgidan iborat bo'lishi kerak", variant: "destructive" });
+      if (!newPassword || newPassword.length < 8) {
+        toast({ title: "Xatolik", description: "Parol kamida 8 belgidan iborat bo'lishi kerak", variant: "destructive" });
         return;
       }
       if (newPassword !== confirmPassword) {
@@ -307,8 +339,11 @@ export default function AdminUsersPage() {
                   filtered.map((user) => (
                     <TableRow key={user.id}>
                       <TableCell>
-                        <div className="font-medium">
-                          {user.firstName} {user.lastName}
+                        <div className="font-medium flex items-center gap-2 flex-wrap">
+                          <span>{user.firstName} {user.lastName}</span>
+                          {user.isActive === false && (
+                            <Badge variant="destructive" className="text-[10px]">Bloklangan</Badge>
+                          )}
                         </div>
                         {user.phone && (
                           <div className="text-xs text-muted-foreground">{user.phone}</div>
@@ -357,20 +392,73 @@ export default function AdminUsersPage() {
                         )}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="gap-1.5 text-xs"
-                          onClick={() => {
-                            setResetTarget(user);
-                            setNewUsername(user.username);
-                            setNewPassword("");
-                            setConfirmPassword("");
-                          }}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          Login/parolni tahrirlash
-                        </Button>
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5 text-xs"
+                            onClick={() => {
+                              setResetTarget(user);
+                              setNewUsername(user.username);
+                              setNewPassword("");
+                              setConfirmPassword("");
+                            }}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Login/parolni tahrirlash
+                          </Button>
+                          {user.role !== "owner" && user.id !== myId && (
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className={
+                                  "gap-1.5 text-xs " +
+                                  (user.isActive === false
+                                    ? "text-emerald-600"
+                                    : "text-destructive")
+                                }
+                                disabled={activeMutation.isPending}
+                                onClick={() => {
+                                  const next = user.isActive === false;
+                                  if (
+                                    next ||
+                                    confirm(
+                                      `${user.username} hisobi bloklansinmi? Foydalanuvchi barcha qurilmalardan chiqariladi.`,
+                                    )
+                                  ) {
+                                    activeMutation.mutate({ id: user.id, isActive: next });
+                                  }
+                                }}
+                              >
+                                {user.isActive === false ? (
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Ban className="h-3.5 w-3.5" />
+                                )}
+                                {user.isActive === false ? "Blokdan chiqarish" : "Bloklash"}
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="gap-1.5 text-xs"
+                                disabled={forceLogoutMutation.isPending}
+                                onClick={() => {
+                                  if (
+                                    confirm(
+                                      `${user.username} barcha qurilmalardan chiqarilsinmi?`,
+                                    )
+                                  ) {
+                                    forceLogoutMutation.mutate(user.id);
+                                  }
+                                }}
+                              >
+                                <LogOut className="h-3.5 w-3.5" />
+                                Chiqarish
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))
@@ -440,8 +528,8 @@ export default function AdminUsersPage() {
                   toast({ title: "Xatolik", description: "Ism va familiya majburiy", variant: "destructive" });
                   return;
                 }
-                if (createForm.password && createForm.password.length < 6) {
-                  toast({ title: "Xatolik", description: "Parol kamida 6 belgi", variant: "destructive" });
+                if (createForm.password && createForm.password.length < 8) {
+                  toast({ title: "Xatolik", description: "Parol kamida 8 belgi", variant: "destructive" });
                   return;
                 }
                 if (isOwner && createForm.role === "admin" && !createForm.centerId) {
@@ -516,7 +604,7 @@ export default function AdminUsersPage() {
                   <Input
                     id="new-password"
                     type="password"
-                    placeholder="Kamida 6 belgi"
+                    placeholder="Kamida 8 belgi"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                   />
