@@ -143,15 +143,15 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
               placeholder="Masalan: Kvadrat tenglamalar, tengsizliklar, grafik usullari" />
           </div>
           <div>
-            <Label>Savollar soni (1–100)</Label>
+            <Label>Savollar soni (1–20)</Label>
             <div className="flex gap-2 mt-1">
               <Input
                 type="number"
                 min={1}
-                max={100}
+                max={20}
                 value={questionCount}
                 onChange={(e) => {
-                  const v = Math.min(100, Math.max(1, parseInt(e.target.value) || 1));
+                  const v = Math.min(20, Math.max(1, parseInt(e.target.value) || 1));
                   setQuestionCount(String(v));
                 }}
                 className="w-24"
@@ -159,7 +159,7 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
               <Select value={questionCount} onValueChange={setQuestionCount}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {[1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 100].map((n) => (
+                  {[1, 5, 10, 15, 20].map((n) => (
                     <SelectItem key={n} value={String(n)}>{n} ta</SelectItem>
                   ))}
                 </SelectContent>

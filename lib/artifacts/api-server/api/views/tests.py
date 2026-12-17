@@ -536,11 +536,18 @@ def generate_test_ai(request):
         if status == 429:
             msg = "Gemini AI juda ko'p so'rov qabul qildi (limit). Bir necha soniyadan so'ng qayta urinib ko'ring."
         elif status == "no_key":
-            msg = "GEMINI_API_KEY sozlanmagan. Administrator bilan bog'laning."
-        elif status in (403,):
-            msg = "Gemini API kaliti noto'g'ri yoki ruxsat yo'q."
+            msg = "AI xizmati sozlanmagan. Administrator bilan bog'laning."
+        elif status in (400, 401, 403, "invalid_key"):
+            msg = (
+                "AI kaliti noto'g'ri yoki faol emas. Sayt egasi Profil → "
+                "AI sozlamalari bo'limida yangi Gemini kalitini kiritishi kerak."
+            )
+        elif status == 404:
+            msg = "AI model nomi noto'g'ri. Sayt egasi Profil → AI sozlamalarida modelni tekshirsin."
+        elif status in (402, 429):
+            msg = "AI xizmati band (so'rovlar limiti). Bir daqiqadan so'ng qayta urinib ko'ring."
         elif status in (500, 503):
-            msg = "Gemini AI xizmati vaqtincha ishlamayapti. Birozdan so'ng qayta urinib ko'ring."
+            msg = "AI xizmati vaqtincha ishlamayapti. Birozdan so'ng qayta urinib ko'ring."
         else:
             msg = "AI savol generatsiya qila olmadi. Qayta urinib ko'ring."
         return json_response({"error": msg, "detail": err.get("message")}, 502)

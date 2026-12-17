@@ -1,7 +1,9 @@
 import json
+import os
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.db import connection, transaction
+from api import ai
 from api.utils import (
     require_auth, require_role, fetchall_dict, json_response, log_action,
     hash_password, unique_username, generate_password, slugify,
@@ -752,3 +754,147 @@ def owner_payments(request):
         }
         for r in rows
     ])
+
+
+# ── SAYT EGASI: AI (Gemini) sozlamalari ───────────────────────────
+
+def _env_file_path():
+    """Loyiha ildizidagi .env faylini yuqoriga qarab qidiradi."""
+    current = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(8):
+        candidate = os.path.join(current, ".env")
+        if os.path.isfile(candidate):
+            return candidate
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    return None
+
+
+def _update_env_file(path, updates):
+    """Berilgan kalitlarni .env faylida yangilaydi (qolganlarini saqlaydi)."""
+    lines = []
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    remaining = dict(updates)
+    new_lines = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            key = stripped.partition("=")[0].strip()
+            if key in remaining:
+                new_lines.append(f"{key}={remaining.pop(key)}")
+                continue
+        new_lines.append(line)
+    for key, value in remaining.items():
+        new_lines.append(f"{key}={value}")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(new_lines) + "\n")
+    os.replace(tmp, path)
+
+
+def _key_preview(key):
+    if not key:
+        return None
+    if len(key) <= 8:
+        return "••••"
+    return f"{key[:4]}••••{key[-4:]}"
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_auth
+@require_role("owner")
+def ai_settings(request):
+    key = os.environ.get("GEMINI_API_KEY", "")
+    # Gemini API kalitlari odatda "AIza" bilan boshlanadi; boshqa
+    # ko'rinishdagi kalit (masalan OAuth token) Google tomonidan rad etiladi.
+    looks_valid = key.startswith("AIza")
+    return json_response({
+        "configured": bool(key),
+        "keyPreview": _key_preview(key),
+        "looksValid": looks_valid,
+        "model": os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
+    })
+
+
+@csrf_exempt
+@require_http_methods(["PUT", "POST"])
+@require_auth
+@require_role("owner")
+def update_ai_settings(request):
+    try:
+        body = json.loads(request.body)
+    except Exception:
+        return json_response({"error": "Invalid JSON"}, 400)
+
+    api_key = str(body.get("apiKey") or "").strip()
+    model = str(body.get("model") or os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+    if len(api_key) < 20:
+        return json_response(
+            {"error": "API kalit juda qisqa. AI Studio'dan to'liq kalitni nusxalang."}, 400
+        )
+    if model and not model.startswith("gemini-"):
+        model = f"gemini-{model}"
+    if len(model) > 80 or any(c.isspace() for c in model):
+        return json_response({"error": "Model nomi noto'g'ri"}, 400)
+
+    old_key = os.environ.get("GEMINI_API_KEY")
+    old_model = os.environ.get("GEMINI_MODEL")
+    old_invalid = ai._GEMINI_KEY_INVALID
+
+    # Avval kalitni Google'da sinab ko'ramiz — yaroqsiz kalit saqlanmaydi.
+    os.environ["GEMINI_API_KEY"] = api_key
+    os.environ["GEMINI_MODEL"] = model
+    ai._GEMINI_KEY_INVALID = False
+    try:
+        test_result = ai.call_gemini(
+            "Reply with the single word OK", max_tokens=20, max_retries=1
+        )
+    except Exception:
+        test_result = ""
+    if not test_result:
+        err = ai.LAST_ERROR or {}
+        status = err.get("status")
+        # Eski holatni tiklaymiz
+        if old_key is None:
+            os.environ.pop("GEMINI_API_KEY", None)
+        else:
+            os.environ["GEMINI_API_KEY"] = old_key
+        if old_model is None:
+            os.environ.pop("GEMINI_MODEL", None)
+        else:
+            os.environ["GEMINI_MODEL"] = old_model
+        ai._GEMINI_KEY_INVALID = old_invalid
+        if status == 429:
+            msg = "Google limiti tugagan. Bir oz kutib qayta urinib ko'ring."
+        elif status == 404:
+            msg = "Bunday model nomi topilmadi. Masalan: gemini-2.5-flash"
+        elif status in (400, 401, 403):
+            msg = "Kalit noto'g'ri yoki faol emas. AI Studio'dan yangi kalit oling."
+        else:
+            msg = "Kalitni tekshirib bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring."
+        return json_response({"error": msg}, 400)
+
+    env_path = _env_file_path()
+    if not env_path:
+        return json_response({"error": ".env fayli topilmadi"}, 500)
+    try:
+        _update_env_file(env_path, {
+            "GEMINI_API_KEY": api_key,
+            "GEMINI_MODEL": model,
+        })
+    except Exception as e:
+        return json_response({"error": f".env faylini saqlab bo'lmadi: {e}"}, 500)
+
+    log_action(request, "update_ai_settings", f"Gemini kaliti yangilandi (model={model})")
+    return json_response({
+        "ok": True,
+        "configured": True,
+        "keyPreview": _key_preview(api_key),
+        "looksValid": True,
+        "model": model,
+    })

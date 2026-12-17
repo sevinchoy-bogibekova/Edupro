@@ -175,6 +175,10 @@ urlpatterns = [
     path("owner/students/<int:pk>/center", owner.assign_student_center),
     path("owner/payments", owner.owner_payments),
 
+    # Sayt egasi: AI sozlamalari
+    path("owner/ai-settings", owner.ai_settings),
+    path("owner/ai-settings/save", owner.update_ai_settings),
+
     # Sayt egasi: shaxsiy yozishmalar nazorati
     path("owner/messages", messages.owner_conversations),
     path("owner/messages/thread", messages.owner_thread),

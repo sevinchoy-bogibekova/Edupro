@@ -611,9 +611,6 @@ def get_lesson_ai(request, lesson_id):
  
     # Generate
     _, title, description, text_content = lesson
-    import os
-    if not os.environ.get("GEMINI_API_KEY"):
-        return json_response({"lessonId": lesson_id, "summary": None, "quiz": [], "generated": False})
  
     summary = generate_lesson_summary(title or "", description or "", text_content or "")
     quiz = generate_lesson_quiz(title or "", text_content or "", num_questions=10)
