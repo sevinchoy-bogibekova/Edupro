@@ -539,11 +539,11 @@ def generate_test_ai(request):
             msg = "AI xizmati sozlanmagan. Administrator bilan bog'laning."
         elif status in (400, 401, 403, "invalid_key"):
             msg = (
-                "AI kaliti noto'g'ri yoki faol emas. Sayt egasi Profil → "
-                "AI sozlamalari bo'limida yangi Gemini kalitini kiritishi kerak."
+                "AI kaliti noto'g'ri yoki faol emas. Sayt egasi «AI sozlamalari» "
+                "bo'limida yangi Gemini kalitini kiritishi kerak."
             )
         elif status == 404:
-            msg = "AI model nomi noto'g'ri. Sayt egasi Profil → AI sozlamalarida modelni tekshirsin."
+            msg = "AI model nomi noto'g'ri. Sayt egasi «AI sozlamalari» bo'limida modelni tekshirsin."
         elif status in (402, 429):
             msg = "AI xizmati band (so'rovlar limiti). Bir daqiqadan so'ng qayta urinib ko'ring."
         elif status in (500, 503):
@@ -557,7 +557,7 @@ def generate_test_ai(request):
     if source == "local":
         notice = (
             "AI kaliti ishlamadi — savollar zaxira generator bilan tuzildi. "
-            "Sifatliroq savollar uchun sayt egasi Profil → AI sozlamalarida "
+            "Sifatliroq savollar uchun sayt egasi «AI sozlamalari» bo'limida "
             "Gemini kalitini kiritishi mumkin."
         )
     return json_response({"questions": questions, "source": source, "notice": notice})

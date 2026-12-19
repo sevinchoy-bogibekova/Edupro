@@ -23,6 +23,7 @@ import AdminAuditPage from "./pages/admin/audit";
 import OwnerDashboardPage from "./pages/owner/dashboard";
 import OwnerCentersPage from "./pages/owner/centers";
 import OwnerCenterDetailPage from "./pages/owner/center-detail";
+import OwnerAiSettingsPage from "./pages/owner/ai-settings";
 
 import TeacherDashboardPage from "./pages/teacher/dashboard";
 import TeacherHomeworkPage from "./pages/teacher/homework";
@@ -110,6 +111,9 @@ export function Router() {
             </Route>
             <Route path="/owner/payments">
               <ProtectedRoute path="/owner/payments" component={AdminPaymentsPage} allowedRoles={["owner"]} />
+            </Route>
+            <Route path="/owner/ai-settings">
+              <ProtectedRoute path="/owner/ai-settings" component={OwnerAiSettingsPage} allowedRoles={["owner"]} />
             </Route>
 
             {/* Admin Routes */}

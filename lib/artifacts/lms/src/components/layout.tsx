@@ -18,7 +18,7 @@ import {
 } from "./ui/sidebar";
 import { 
   BookOpen, Users, UserSquare, Calendar, CreditCard, ClipboardList, 
-  LayoutDashboard, LogOut, Moon, Sun, Bell, Award, Newspaper, MessageSquare, BookMarked, CheckSquare, Shield, User, Trophy, CalendarDays, Monitor, ChevronDown, ChevronRight, History
+  LayoutDashboard, LogOut, Moon, Sun, Bell, Award, Newspaper, MessageSquare, BookMarked, CheckSquare, Shield, User, Trophy, CalendarDays, Monitor, ChevronDown, ChevronRight, History, Sparkles
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -44,7 +44,7 @@ const roleNavigation = {
     { title: "Daromad paneli", href: "/owner", icon: LayoutDashboard },
     { title: "Markazlar", href: "/owner/centers", icon: Monitor },
     { title: "To'lovlar", href: "/owner/payments", icon: CreditCard },
-    { title: "Testlar", href: "/admin/tests", icon: CheckSquare },
+    { title: "AI sozlamalari", href: "/owner/ai-settings", icon: Sparkles },
     { title: "Hisoblar", href: "/admin/users", icon: Shield },
     { title: "Amallar tarixi", href: "/admin/audit", icon: History },
     { title: "Profil", href: "/profile", icon: User },

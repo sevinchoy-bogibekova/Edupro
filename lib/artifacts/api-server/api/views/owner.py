@@ -898,3 +898,48 @@ def update_ai_settings(request):
         "looksValid": True,
         "model": model,
     })
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_auth
+@require_role("owner")
+def test_ai_settings(request):
+    """Hozir saqlangan Gemini kaliti va modelini Google'da sinab ko'radi."""
+    key = os.environ.get("GEMINI_API_KEY", "")
+    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    if not key:
+        return json_response({"ok": False, "error": "Gemini kaliti hali kiritilmagan."}, 400)
+
+    old_invalid = ai._GEMINI_KEY_INVALID
+    ai._GEMINI_KEY_INVALID = False
+    try:
+        result = ai.call_gemini(
+            "Reply with the single word OK", max_tokens=20, max_retries=1
+        )
+    except Exception:
+        result = ""
+    err = ai.LAST_ERROR or {}
+    status = err.get("status")
+
+    if not result:
+        if status in (400, 401, 403):
+            ai._GEMINI_KEY_INVALID = True
+            msg = "Kalit noto'g'ri yoki faol emas. AI Studio'dan yangi kalit oling."
+        elif status == 404:
+            ai._GEMINI_KEY_INVALID = old_invalid
+            msg = "Bunday model nomi topilmadi. Model maydoniga gemini-2.5-flash yozib qayta saqlang."
+        elif status == 429:
+            ai._GEMINI_KEY_INVALID = old_invalid
+            msg = "Google limiti tugagan. Bir oz kutib qayta urinib ko'ring."
+        else:
+            ai._GEMINI_KEY_INVALID = old_invalid
+            msg = "Kalitni tekshirib bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring."
+        return json_response({"ok": False, "error": msg, "model": model}, 400)
+
+    ai._GEMINI_KEY_INVALID = False
+    return json_response({
+        "ok": True,
+        "message": "Kalit ishlayapti — Gemini javob berdi.",
+        "model": model,
+    })

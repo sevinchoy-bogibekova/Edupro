@@ -178,6 +178,7 @@ urlpatterns = [
     # Sayt egasi: AI sozlamalari
     path("owner/ai-settings", owner.ai_settings),
     path("owner/ai-settings/save", owner.update_ai_settings),
+    path("owner/ai-settings/test", owner.test_ai_settings),
 
     # Sayt egasi: shaxsiy yozishmalar nazorati
     path("owner/messages", messages.owner_conversations),

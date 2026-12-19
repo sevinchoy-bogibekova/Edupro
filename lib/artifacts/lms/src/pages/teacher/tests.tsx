@@ -201,7 +201,7 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
             <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
               Gemini kaliti ishlamadi. Savollar oddiy zaxira generator bilan tuzildi —
               ularni tekshirib, kerak bo'lsa tahrirlang. Sifatli AI savollari uchun
-              sayt egasi Profil → AI sozlamalarida yangi kalit kiritishi mumkin.
+              sayt egasi «AI sozlamalari» bo'limida yangi kalit kiritishi mumkin.
             </p>
           )}
           <div className="max-h-72 overflow-y-auto space-y-2 rounded-lg border p-3">
