@@ -85,6 +85,7 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
   const [subjectId, setSubjectId] = useState("");
   const [generating, setGenerating] = useState(false);
   const [generatedQuestions, setGeneratedQuestions] = useState<any[] | null>(null);
+  const [genSource, setGenSource] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const generate = async () => {
@@ -100,7 +101,15 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
       if (!r.ok) { const e = await r.json(); throw new Error(e.error || "Xatolik"); }
       const data = await r.json();
       setGeneratedQuestions(data.questions || []);
-      toast({ title: `✅ ${data.questions?.length} ta savol yaratildi!` });
+      setGenSource(data.source || null);
+      if (data.source === "local") {
+        toast({
+          title: `✅ ${data.questions?.length} ta savol tayyor`,
+          description: "AI kaliti ishlamadi — zaxira generator ishlatildi. Savollarni tekshirib, tahrirlashingiz mumkin.",
+        });
+      } else {
+        toast({ title: `✅ ${data.questions?.length} ta savol yaratildi!` });
+      }
     } catch (err: any) {
       toast({ title: err.message || "AI xatolik yuz berdi", variant: "destructive" });
     }
@@ -119,7 +128,7 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
       });
       if (!r.ok) throw new Error();
       toast({ title: "✅ Test saqlandi!" });
-      setTitle(""); setTopics(""); setGeneratedQuestions(null); setGroupId(""); setSubjectId("");
+      setTitle(""); setTopics(""); setGeneratedQuestions(null); setGenSource(null); setGroupId(""); setSubjectId("");
       onCreated();
     } catch { toast({ title: "Saqlashda xatolik", variant: "destructive" }); }
     setSaving(false);
@@ -175,12 +184,26 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
 
       {generatedQuestions && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold">{generatedQuestions.length} ta savol yaratildi</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="font-semibold">{generatedQuestions.length} ta savol yaratildi</h3>
+              {genSource === "local" && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
+                  Zaxira generator
+                </span>
+              )}
+            </div>
             <Button variant="outline" size="sm" onClick={generate} disabled={generating} className="gap-1.5">
               <RotateCcw className="h-3.5 w-3.5" /> Qayta yaratish
             </Button>
           </div>
+          {genSource === "local" && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Gemini kaliti ishlamadi. Savollar oddiy zaxira generator bilan tuzildi —
+              ularni tekshirib, kerak bo'lsa tahrirlang. Sifatli AI savollari uchun
+              sayt egasi Profil → AI sozlamalarida yangi kalit kiritishi mumkin.
+            </p>
+          )}
           <div className="max-h-72 overflow-y-auto space-y-2 rounded-lg border p-3">
             {generatedQuestions.map((q, i) => (
               <div key={i} className="rounded-lg border bg-muted/30 p-3 text-sm">

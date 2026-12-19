@@ -552,4 +552,12 @@ def generate_test_ai(request):
             msg = "AI savol generatsiya qila olmadi. Qayta urinib ko'ring."
         return json_response({"error": msg, "detail": err.get("message")}, 502)
 
-    return json_response({"questions": questions})
+    source = ai.LAST_SOURCE or "ai"
+    notice = None
+    if source == "local":
+        notice = (
+            "AI kaliti ishlamadi — savollar zaxira generator bilan tuzildi. "
+            "Sifatliroq savollar uchun sayt egasi Profil → AI sozlamalarida "
+            "Gemini kalitini kiritishi mumkin."
+        )
+    return json_response({"questions": questions, "source": source, "notice": notice})

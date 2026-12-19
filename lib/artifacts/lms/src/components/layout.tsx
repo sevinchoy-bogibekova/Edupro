@@ -44,6 +44,7 @@ const roleNavigation = {
     { title: "Daromad paneli", href: "/owner", icon: LayoutDashboard },
     { title: "Markazlar", href: "/owner/centers", icon: Monitor },
     { title: "To'lovlar", href: "/owner/payments", icon: CreditCard },
+    { title: "Testlar", href: "/admin/tests", icon: CheckSquare },
     { title: "Hisoblar", href: "/admin/users", icon: Shield },
     { title: "Amallar tarixi", href: "/admin/audit", icon: History },
     { title: "Profil", href: "/profile", icon: User },

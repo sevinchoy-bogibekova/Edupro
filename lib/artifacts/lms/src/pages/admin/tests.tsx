@@ -83,6 +83,7 @@ function AiGenerationPanel({ groups, subjects, teachers, isAdmin, fixedTeacherId
   const [teacherId, setTeacherId] = useState(isAdmin ? "" : String(fixedTeacherId ?? ""));
   const [generating, setGenerating] = useState(false);
   const [generatedQuestions, setGeneratedQuestions] = useState<any[] | null>(null);
+  const [genSource, setGenSource] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const generate = async () => {
@@ -102,7 +103,15 @@ function AiGenerationPanel({ groups, subjects, teachers, isAdmin, fixedTeacherId
       }
       const data = await r.json();
       setGeneratedQuestions(data.questions || []);
-      toast({ title: `✅ ${data.questions?.length} ta savol yaratildi!` });
+      setGenSource(data.source || null);
+      if (data.source === "local") {
+        toast({
+          title: `✅ ${data.questions?.length} ta savol tayyor`,
+          description: "AI kaliti ishlamadi — zaxira generator ishlatildi. Sifat uchun owner Profil → AI sozlamalarida Gemini kalitini qo'shishi mumkin.",
+        });
+      } else {
+        toast({ title: `✅ ${data.questions?.length} ta savol yaratildi!` });
+      }
     } catch (err: any) {
       toast({ title: err.message || "AI xatolik yuz berdi", variant: "destructive" });
     }
@@ -130,7 +139,7 @@ function AiGenerationPanel({ groups, subjects, teachers, isAdmin, fixedTeacherId
       });
       if (!r.ok) throw new Error("Saqlashda xatolik");
       toast({ title: "✅ Test saqlandi!" });
-      setTitle(""); setTopics(""); setGeneratedQuestions(null); setGroupId(""); setSubjectId("");
+      setTitle(""); setTopics(""); setGeneratedQuestions(null); setGenSource(null); setGroupId(""); setSubjectId("");
       onCreated();
     } catch (err: any) {
       toast({ title: err.message, variant: "destructive" });
@@ -194,12 +203,26 @@ function AiGenerationPanel({ groups, subjects, teachers, isAdmin, fixedTeacherId
       {/* Generated questions preview */}
       {generatedQuestions && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold">{generatedQuestions.length} ta savol yaratildi</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="font-semibold">{generatedQuestions.length} ta savol yaratildi</h3>
+              {genSource === "local" && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
+                  Zaxira generator
+                </span>
+              )}
+            </div>
             <Button variant="outline" size="sm" onClick={generate} disabled={generating} className="gap-1.5">
               <RotateCcw className="h-3.5 w-3.5" /> Qayta yaratish
             </Button>
           </div>
+          {genSource === "local" && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Gemini kaliti ishlamadi. Savollar oddiy zaxira generator bilan tuzildi —
+              ularni tekshirib, kerak bo'lsa tahrirlang. Sifatli AI savollari uchun
+              sayt egasi Profil → AI sozlamalarida yangi kalit kiritishi mumkin.
+            </p>
+          )}
 
           <div className="max-h-80 overflow-y-auto space-y-3 rounded-lg border p-3">
             {generatedQuestions.map((q, i) => (
@@ -556,7 +579,7 @@ export default function AdminTestsPage() {
   const { data: groups = [] } = useListGroups();
   const { data: subjects = [] } = useListSubjects();
   const { data: teachers = [] } = useListTeachers();
-  const isAdmin = user?.role === "admin";
+  const isAdmin = user?.role === "admin" || user?.role === "owner";
   const fixedTeacherId = !isAdmin ? (user?.profileId ?? null) : null;
   const [manualOpen, setManualOpen] = useState(false);
   const [editTestId, setEditTestId] = useState<number | null>(null);
