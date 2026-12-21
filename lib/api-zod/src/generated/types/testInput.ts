@@ -8,9 +8,12 @@
 import type { TestQuestionInput } from './testQuestionInput';
 
 export interface TestInput {
-  groupId: number;
-  subjectId?: number;
-  teacherId: number;
+  /** @nullable */
+  groupId?: number | null;
+  /** @nullable */
+  subjectId?: number | null;
+  /** @nullable */
+  teacherId?: number | null;
   /** @minLength 1 */
   title: string;
   /** @minItems 1 */

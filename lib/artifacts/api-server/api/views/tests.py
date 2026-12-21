@@ -18,12 +18,15 @@ def test_base_query(where="", params=None):
                t.subject_id, s.name as subject_name,
                t.teacher_id, tu.first_name as teacher_first_name,
                tu.last_name as teacher_last_name,
+               t.created_by, cu.first_name as creator_first_name,
+               cu.last_name as creator_last_name,
                t.title, t.questions, t.created_at
         FROM tests t
         LEFT JOIN groups g ON g.id=t.group_id
         LEFT JOIN subjects s ON s.id=t.subject_id
         LEFT JOIN teachers te ON te.id=t.teacher_id
         LEFT JOIN users tu ON tu.id=te.user_id
+        LEFT JOIN users cu ON cu.id=t.created_by
     """
     if where:
         sql += " WHERE " + where
@@ -51,10 +54,18 @@ def _teacher_name(row):
 
 def _serialize_test(row, include_questions=True):
     questions = _load_questions(row["questions"])
+    creator_name = None
+    if row.get("creator_first_name"):
+        creator_name = f"{row['creator_first_name']} {row['creator_last_name'] or ''}".strip()
+    teacher_name = _teacher_name(row)
     data = {
         "id": row["id"], "groupId": row["group_id"], "groupName": row["group_name"],
+        # group_id bo'lmasa test barcha guruhlarga ko'rinadi.
+        "scope": "all" if row["group_id"] is None else "group",
         "subjectId": row["subject_id"], "subjectName": row["subject_name"],
-        "teacherId": row["teacher_id"], "teacherName": _teacher_name(row),
+        "teacherId": row["teacher_id"], "teacherName": teacher_name,
+        "createdById": row.get("created_by"), "createdByName": creator_name,
+        "authorName": teacher_name or creator_name,
         "title": row["title"], "createdAt": row["created_at"],
     }
     if include_questions:
@@ -135,9 +146,9 @@ def resolve_teacher_id(request, body):
             except (TypeError, ValueError):
                 pass
 
-        cursor.execute("SELECT id FROM teachers ORDER BY id LIMIT 1")
-        found = cursor.fetchone()
-        return found[0] if found else None
+        # AI testida guruh tanlanmaydi — muallif o'qituvchi bo'lmasa
+        # teacher_id bo'sh qoladi (muallif `created_by` orqali ko'rsatiladi).
+        return None
 
 
 def resolve_subject_id(body):
@@ -184,8 +195,6 @@ def create_test(request):
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
 
-    if not body.get("groupId"):
-        return json_response({"error": "groupId majburiy"}, 400)
     if not str(body.get("title") or "").strip():
         return json_response({"error": "title majburiy"}, 400)
 
@@ -193,19 +202,25 @@ def create_test(request):
     if not questions:
         return json_response({"error": "Kamida bitta to'liq savol kiritilishi kerak"}, 400)
 
-    teacher_id = resolve_teacher_id(request, body)
-    if not teacher_id:
-        return json_response(
-            {"error": "O'qituvchi topilmadi. Avval o'qituvchi qo'shing yoki guruhga o'qituvchi biriktiring."},
-            400,
-        )
+    # Guruh ixtiyoriy: berilmasa test barcha guruhlarga ko'rinadi.
+    group_id = body.get("groupId")
+    if group_id in (None, "", 0, "0"):
+        group_id = None
+    else:
+        try:
+            group_id = int(group_id)
+        except (TypeError, ValueError):
+            return json_response({"error": "groupId noto'g'ri"}, 400)
 
+    teacher_id = resolve_teacher_id(request, body)
     subject_id = resolve_subject_id(body)
+    created_by = (request.user_obj or {}).get("id")
     with connection.cursor() as cursor:
         cursor.execute(
-            """INSERT INTO tests (group_id, subject_id, teacher_id, title, questions)
-               VALUES (%s,%s,%s,%s,%s::jsonb) RETURNING id""",
-            [body["groupId"], subject_id, teacher_id,
+            """INSERT INTO tests
+                   (group_id, subject_id, teacher_id, created_by, title, questions)
+               VALUES (%s,%s,%s,%s,%s,%s::jsonb) RETURNING id""",
+            [group_id, subject_id, teacher_id, created_by,
              str(body["title"]).strip(), json.dumps(questions)],
         )
         test_id = cursor.fetchone()[0]
@@ -237,8 +252,19 @@ def update_test(request, pk):
 
     updates = {}
     if "title" in body: updates["title"] = body["title"]
-    if "groupId" in body: updates["group_id"] = body["groupId"]
-    if "subjectId" in body: updates["subject_id"] = body["subjectId"]
+    if "groupId" in body:
+        gid = body["groupId"]
+        # null / bo'sh — test barcha guruhlarga ko'rinadi.
+        if gid in (None, "", 0, "0"):
+            updates["group_id"] = None
+        else:
+            try:
+                updates["group_id"] = int(gid)
+            except (TypeError, ValueError):
+                return json_response({"error": "groupId noto'g'ri"}, 400)
+    if "subjectId" in body:
+        sid = body["subjectId"]
+        updates["subject_id"] = int(sid) if sid not in (None, "", 0, "0") else None
 
     params = list(updates.values())
     set_parts = [f"{k}=%s" for k in updates]

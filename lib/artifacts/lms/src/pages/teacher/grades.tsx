@@ -45,7 +45,7 @@ function TestResultsCard() {
     return (
       <TableRow>
         <TableCell className="font-medium">{test.title}</TableCell>
-        <TableCell><Badge variant="secondary">{test.groupName}</Badge></TableCell>
+        <TableCell><Badge variant="secondary">{test.groupName || "Barcha guruhlar"}</Badge></TableCell>
         <TableCell className="text-muted-foreground text-sm">{test.subjectName}</TableCell>
         <TableCell className="text-sm">{submissions.length} ta</TableCell>
         <TableCell>

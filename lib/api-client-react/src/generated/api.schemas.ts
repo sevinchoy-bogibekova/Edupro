@@ -451,14 +451,25 @@ export interface TestSubmissionView {
 
 export interface TestView {
   id: number;
-  groupId: number;
+  /** @nullable */
+  groupId?: number | null;
   /** @nullable */
   groupName?: string | null;
+  scope?: "all" | "group";
   /** @nullable */
   subjectId?: number | null;
   /** @nullable */
   subjectName?: string | null;
-  teacherId?: number;
+  /** @nullable */
+  teacherId?: number | null;
+  /** @nullable */
+  teacherName?: string | null;
+  /** @nullable */
+  createdById?: number | null;
+  /** @nullable */
+  createdByName?: string | null;
+  /** @nullable */
+  authorName?: string | null;
   title: string;
   questionCount: number;
   createdAt: string;
@@ -467,10 +478,12 @@ export interface TestView {
 
 export interface TestDetail {
   id: number;
-  groupId: number;
+  /** @nullable */
+  groupId?: number | null;
   /** @nullable */
   subjectId?: number | null;
-  teacherId?: number;
+  /** @nullable */
+  teacherId?: number | null;
   title: string;
   createdAt: string;
   questions: TestQuestionInput[];
@@ -483,9 +496,12 @@ export interface TestTakeView {
 }
 
 export interface TestInput {
-  groupId: number;
-  subjectId?: number;
-  teacherId: number;
+  /** @nullable */
+  groupId?: number | null;
+  /** @nullable */
+  subjectId?: number | null;
+  /** @nullable */
+  teacherId?: number | null;
   /** @minLength 1 */
   title: string;
   /** @minItems 1 */

@@ -9,10 +9,12 @@ import type { TestQuestionInput } from './testQuestionInput';
 
 export interface TestDetail {
   id: number;
-  groupId: number;
+  /** @nullable */
+  groupId?: number | null;
   /** @nullable */
   subjectId?: number | null;
-  teacherId?: number;
+  /** @nullable */
+  teacherId?: number | null;
   title: string;
   createdAt: string;
   questions: TestQuestionInput[];

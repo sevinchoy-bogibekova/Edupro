@@ -87,6 +87,33 @@ class Command(BaseCommand):
                 )
                 self.stdout.write("+ centers.subscription_fee qo'shildi")
 
+            # Testlar: guruh tanlanmasa test barcha guruhlarga ko'rinadi,
+            # shuning uchun group_id va teacher_id ixtiyoriy bo'lishi kerak.
+            for column in ("group_id", "teacher_id"):
+                cursor.execute(
+                    "SELECT is_nullable FROM information_schema.columns "
+                    "WHERE table_name='tests' AND column_name=%s",
+                    [column],
+                )
+                row = cursor.fetchone()
+                if row and row[0] == "NO":
+                    cursor.execute(
+                        f"ALTER TABLE tests ALTER COLUMN {column} DROP NOT NULL"
+                    )
+                    self.stdout.write(f"+ tests.{column} ixtiyoriy qilindi")
+
+            # Test muallifi (o'qituvchi bo'lmasa ham ko'rsatish uchun).
+            cursor.execute(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_name='tests' AND column_name='created_by'"
+            )
+            if not cursor.fetchone():
+                cursor.execute(
+                    "ALTER TABLE tests ADD COLUMN created_by integer "
+                    "REFERENCES users(id) ON DELETE SET NULL"
+                )
+                self.stdout.write("+ tests.created_by qo'shildi")
+
             created_default = False
             cursor.execute(
                 "SELECT id FROM centers ORDER BY is_active DESC, id LIMIT 1"
