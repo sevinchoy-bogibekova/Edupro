@@ -182,7 +182,9 @@ export default function StudentTestsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-serif font-bold tracking-tight">Testlar</h1>
-        <p className="text-muted-foreground mt-1">Mavjud testlarni toping va ishlang.</p>
+        <p className="text-muted-foreground mt-1">
+          Barcha guruhlar uchun testlar. Har bir testni bir marta ishlashingiz mumkin.
+        </p>
       </div>
       {isLoading ? (
         <div className="py-8 text-center text-muted-foreground">Yuklanmoqda...</div>
@@ -198,8 +200,11 @@ export default function StudentTestsPage() {
                 <CardTitle className="text-base leading-snug">{t.title}</CardTitle>
                 <CardDescription>
                   <div className="flex flex-wrap gap-2 mt-1">
-                    <Badge variant="secondary">{t.groupName}</Badge>
+                    <Badge variant="secondary">{t.groupName || "Barcha guruhlar"}</Badge>
                     <Badge variant="outline">{t.subjectName}</Badge>
+                    {(t.authorName || t.teacherName) && (
+                      <Badge variant="outline">{t.authorName || t.teacherName}</Badge>
+                    )}
                   </div>
                 </CardDescription>
               </CardHeader>

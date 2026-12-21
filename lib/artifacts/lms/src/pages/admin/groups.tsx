@@ -46,8 +46,8 @@ const groupSchema = z.object({
   name: z.string().min(1, "Guruh nomi kiritilishi shart"),
   teacherId: z.coerce.number().optional().transform(val => val === 0 ? undefined : val),
   subjectId: z.coerce.number().optional().transform(val => val === 0 ? undefined : val),
-  startDate: z.string().optional().transform(val => val === "" ? undefined : val),
-  endDate: z.string().optional().transform(val => val === "" ? undefined : val),
+  startDate: z.string().min(1, "Boshlanish sanasi kiritilishi shart"),
+  endDate: z.string().optional().transform(val => (val === "" || val === undefined ? undefined : val)),
   startTime: z.string().optional().transform(val => val === "" ? undefined : val),
   endTime: z.string().optional().transform(val => val === "" ? undefined : val),
   scheduleDays: z.string().optional().transform(val => val === "" ? undefined : val),
@@ -99,7 +99,15 @@ export default function AdminGroupsPage() {
   const [transferTargetId, setTransferTargetId] = useState("");
   const [transferring, setTransferring] = useState(false);
 
-  const defaultValues: GroupFormValues = { name: "", startDate: "", endDate: "", startTime: "", endTime: "", scheduleDays: "", scheduleType: "" };
+  const defaultValues: GroupFormValues = {
+    name: "",
+    startDate: new Date().toISOString().slice(0, 10),
+    endDate: "",
+    startTime: "",
+    endTime: "",
+    scheduleDays: "",
+    scheduleType: "",
+  };
 
   const form = useForm<GroupFormValues>({
     resolver: zodResolver(groupSchema),
@@ -272,7 +280,7 @@ export default function AdminGroupsPage() {
                 )} />
 
                 {/* Fan va O'qituvchi */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField control={form.control} name="subjectId" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Fan</FormLabel>
@@ -300,17 +308,17 @@ export default function AdminGroupsPage() {
                 </div>
 
                 {/* Boshlanish va tugash sanalari */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField control={form.control} name="startDate" render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Boshlanish sanasi</FormLabel>
+                      <FormLabel>Boshlanish sanasi <span className="text-destructive">*</span></FormLabel>
                       <FormControl><Input type="date" {...field} /></FormControl>
                       <FormMessage />
                     </FormItem>
                   )} />
                   <FormField control={form.control} name="endDate" render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Tugash sanasi</FormLabel>
+                      <FormLabel>Tugash sanasi <span className="text-xs font-normal text-muted-foreground">(ixtiyoriy)</span></FormLabel>
                       <FormControl><Input type="date" {...field} /></FormControl>
                       <FormMessage />
                     </FormItem>
@@ -318,7 +326,7 @@ export default function AdminGroupsPage() {
                 </div>
 
                 {/* Dars vaqti */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField control={form.control} name="startTime" render={({ field }) => (
                     <FormItem>
                       <FormLabel className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> Dars boshlanishi</FormLabel>

@@ -50,13 +50,19 @@ export default function StudentCoursesPage() {
 
   if (!course) {
     return (
-      <div className="flex flex-col items-center justify-center py-24 text-center gap-4">
-        <div className="w-20 h-20 rounded-full bg-muted flex items-center justify-center">
-          <BookOpen className="w-10 h-10 text-muted-foreground" />
-        </div>
+      <div className="space-y-6">
         <div>
-          <h2 className="text-xl font-semibold">Kurs topilmadi</h2>
-          <p className="text-muted-foreground mt-1">Siz hali biror guruhga biriktirilmagansiz.</p>
+          <h1 className="text-3xl font-serif font-bold tracking-tight">Mening kursim</h1>
+          <p className="text-muted-foreground mt-1">Kurs dasturi va darslar ro'yxati.</p>
+        </div>
+        <div className="flex flex-col items-center justify-center py-24 text-center gap-4">
+          <div className="w-20 h-20 rounded-full bg-muted flex items-center justify-center">
+            <BookOpen className="w-10 h-10 text-muted-foreground" />
+          </div>
+          <div>
+            <h2 className="text-xl font-semibold">Kurs topilmadi</h2>
+            <p className="text-muted-foreground mt-1">Siz hali biror guruhga biriktirilmagansiz.</p>
+          </div>
         </div>
       </div>
     );

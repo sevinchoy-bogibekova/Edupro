@@ -20,6 +20,10 @@ import AdminMeetingsPage from "./pages/admin/meetings";
 import AdminExamsPage from "./pages/admin/exams";
 import AdminComplaintsPage from "./pages/admin/complaints";
 import AdminAuditPage from "./pages/admin/audit";
+import OwnerDashboardPage from "./pages/owner/dashboard";
+import OwnerCentersPage from "./pages/owner/centers";
+import OwnerCenterDetailPage from "./pages/owner/center-detail";
+import OwnerAiSettingsPage from "./pages/owner/ai-settings";
 
 import TeacherDashboardPage from "./pages/teacher/dashboard";
 import TeacherHomeworkPage from "./pages/teacher/homework";
@@ -68,7 +72,11 @@ function ProtectedRoute({ path, component: Component, allowedRoles }: { path: st
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
-    return <ForbiddenPage homeHref={`/${user.role}`} />;
+    // Sayt egasi administrator sahifalariga ham kira oladi.
+    const ownerAsAdmin = user.role === "owner" && allowedRoles.includes("admin");
+    if (!ownerAsAdmin) {
+      return <ForbiddenPage homeHref={`/${user.role}`} />;
+    }
   }
 
   return <Component />;
@@ -89,6 +97,23 @@ export function Router() {
 
             <Route path="/profile">
               <ProtectedRoute path="/profile" component={ProfilePage} />
+            </Route>
+
+            {/* Owner (sayt egasi) routes */}
+            <Route path="/owner">
+              <ProtectedRoute path="/owner" component={OwnerDashboardPage} allowedRoles={["owner"]} />
+            </Route>
+            <Route path="/owner/centers">
+              <ProtectedRoute path="/owner/centers" component={OwnerCentersPage} allowedRoles={["owner"]} />
+            </Route>
+            <Route path="/owner/centers/:id">
+              <ProtectedRoute path="/owner/centers/:id" component={OwnerCenterDetailPage} allowedRoles={["owner"]} />
+            </Route>
+            <Route path="/owner/payments">
+              <ProtectedRoute path="/owner/payments" component={AdminPaymentsPage} allowedRoles={["owner"]} />
+            </Route>
+            <Route path="/owner/ai-settings">
+              <ProtectedRoute path="/owner/ai-settings" component={OwnerAiSettingsPage} allowedRoles={["owner"]} />
             </Route>
 
             {/* Admin Routes */}

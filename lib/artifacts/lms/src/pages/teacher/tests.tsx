@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  useListTests, useCreateTest, useDeleteTest, useListGroups, useListSubjects, getListTestsQueryKey,
+  useListTests, useDeleteTest, useListSubjects, getListTestsQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/components/auth-provider";
@@ -44,7 +44,7 @@ async function printTest(testId: number, title: string) {
       @media print { body { padding: 0; } }
     </style></head><body>
     <h1>${title}</h1>
-    <div class="meta">Guruh: ${test.groupName || "—"} • Fan: ${test.subjectName || "—"} • Savollar: ${questions.length} ta</div>
+    <div class="meta">Guruh: ${test.groupName || "Barcha guruhlar"} • Fan: ${test.subjectName || "—"} • Muallif: ${test.authorName || test.teacherName || "—"} • Savollar: ${questions.length} ta</div>
     <div class="name">F.I.SH: _______________________________ &nbsp;&nbsp; Sana: ____________</div>
     ${questions.map((q: any, i: number) => `
       <div class="q"><p>${i + 1}. ${q.question}</p>
@@ -70,21 +70,20 @@ const questionSchema = z.object({
 
 const testSchema = z.object({
   title: z.string().min(1, "Test nomi kiritilishi shart"),
-  groupId: z.coerce.number().min(1, "Guruh tanlanishi shart"),
   subjectId: z.coerce.number().min(1, "Fan tanlanishi shart"),
   questions: z.array(questionSchema).min(1, "Kamida 1 ta savol kerak"),
 });
 
 // ─── AI Generation Tab ─────────────────────────────────────────────
-function AiTab({ groups, subjects, teacherId, onCreated }: any) {
+function AiTab({ subjects, teacherId, onCreated }: any) {
   const { toast } = useToast();
   const [title, setTitle] = useState("");
   const [topics, setTopics] = useState("");
   const [questionCount, setQuestionCount] = useState("10");
-  const [groupId, setGroupId] = useState("");
   const [subjectId, setSubjectId] = useState("");
   const [generating, setGenerating] = useState(false);
   const [generatedQuestions, setGeneratedQuestions] = useState<any[] | null>(null);
+  const [genSource, setGenSource] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const generate = async () => {
@@ -100,7 +99,15 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
       if (!r.ok) { const e = await r.json(); throw new Error(e.error || "Xatolik"); }
       const data = await r.json();
       setGeneratedQuestions(data.questions || []);
-      toast({ title: `✅ ${data.questions?.length} ta savol yaratildi!` });
+      setGenSource(data.source || null);
+      if (data.source === "local") {
+        toast({
+          title: `✅ ${data.questions?.length} ta savol tayyor`,
+          description: "AI kaliti ishlamadi — zaxira generator ishlatildi. Savollarni tekshirib, tahrirlashingiz mumkin.",
+        });
+      } else {
+        toast({ title: `✅ ${data.questions?.length} ta savol yaratildi!` });
+      }
     } catch (err: any) {
       toast({ title: err.message || "AI xatolik yuz berdi", variant: "destructive" });
     }
@@ -109,17 +116,18 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
 
   const save = async () => {
     if (!generatedQuestions?.length) return;
-    if (!groupId || !subjectId) { toast({ title: "Guruh va fanni tanlang", variant: "destructive" }); return; }
+    if (!subjectId) { toast({ title: "Fanni tanlang", variant: "destructive" }); return; }
     if (!teacherId) { toast({ title: "O'qituvchi profili topilmadi", variant: "destructive" }); return; }
     setSaving(true);
     try {
+      // Guruh yuborilmaydi — test barcha guruhlarga ko'rinadi.
       const r = await apiFetch("/tests", {
         method: "POST",
-        body: JSON.stringify({ title: title.trim(), groupId: parseInt(groupId), subjectId: parseInt(subjectId), teacherId, questions: generatedQuestions }),
+        body: JSON.stringify({ title: title.trim(), subjectId: parseInt(subjectId), teacherId, questions: generatedQuestions }),
       });
       if (!r.ok) throw new Error();
-      toast({ title: "✅ Test saqlandi!" });
-      setTitle(""); setTopics(""); setGeneratedQuestions(null); setGroupId(""); setSubjectId("");
+      toast({ title: "✅ Test saqlandi!", description: "Test barcha guruhlarga ko'rinadi." });
+      setTitle(""); setTopics(""); setGeneratedQuestions(null); setGenSource(null); setSubjectId("");
       onCreated();
     } catch { toast({ title: "Saqlashda xatolik", variant: "destructive" }); }
     setSaving(false);
@@ -143,15 +151,15 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
               placeholder="Masalan: Kvadrat tenglamalar, tengsizliklar, grafik usullari" />
           </div>
           <div>
-            <Label>Savollar soni (1–100)</Label>
+            <Label>Savollar soni (1–20)</Label>
             <div className="flex gap-2 mt-1">
               <Input
                 type="number"
                 min={1}
-                max={100}
+                max={20}
                 value={questionCount}
                 onChange={(e) => {
-                  const v = Math.min(100, Math.max(1, parseInt(e.target.value) || 1));
+                  const v = Math.min(20, Math.max(1, parseInt(e.target.value) || 1));
                   setQuestionCount(String(v));
                 }}
                 className="w-24"
@@ -159,7 +167,7 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
               <Select value={questionCount} onValueChange={setQuestionCount}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {[1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 100].map((n) => (
+                  {[1, 5, 10, 15, 20].map((n) => (
                     <SelectItem key={n} value={String(n)}>{n} ta</SelectItem>
                   ))}
                 </SelectContent>
@@ -175,12 +183,26 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
 
       {generatedQuestions && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold">{generatedQuestions.length} ta savol yaratildi</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="font-semibold">{generatedQuestions.length} ta savol yaratildi</h3>
+              {genSource === "local" && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
+                  Zaxira generator
+                </span>
+              )}
+            </div>
             <Button variant="outline" size="sm" onClick={generate} disabled={generating} className="gap-1.5">
               <RotateCcw className="h-3.5 w-3.5" /> Qayta yaratish
             </Button>
           </div>
+          {genSource === "local" && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Gemini kaliti ishlamadi. Savollar oddiy zaxira generator bilan tuzildi —
+              ularni tekshirib, kerak bo'lsa tahrirlang. Sifatli AI savollari uchun
+              sayt egasi «AI sozlamalari» bo'limida yangi kalit kiritishi mumkin.
+            </p>
+          )}
           <div className="max-h-72 overflow-y-auto space-y-2 rounded-lg border p-3">
             {generatedQuestions.map((q, i) => (
               <div key={i} className="rounded-lg border bg-muted/30 p-3 text-sm">
@@ -195,21 +217,15 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-2 gap-3 border-t pt-4">
-            <div>
-              <Label>Guruh *</Label>
-              <Select value={groupId} onValueChange={setGroupId}>
-                <SelectTrigger className="mt-1"><SelectValue placeholder="Guruh tanlang" /></SelectTrigger>
-                <SelectContent>{groups?.map((g: any) => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>Fan *</Label>
-              <Select value={subjectId} onValueChange={setSubjectId}>
-                <SelectTrigger className="mt-1"><SelectValue placeholder="Fan tanlang" /></SelectTrigger>
-                <SelectContent>{subjects?.map((s: any) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
+          <div className="border-t pt-4">
+            <Label>Fan *</Label>
+            <Select value={subjectId} onValueChange={setSubjectId}>
+              <SelectTrigger className="mt-1"><SelectValue placeholder="Fan tanlang" /></SelectTrigger>
+              <SelectContent>{subjects?.map((s: any) => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}</SelectContent>
+            </Select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Test barcha guruhlarga ko'rinadi va barcha o'quvchilar ishlay oladi.
+            </p>
           </div>
           <Button onClick={save} disabled={saving} className="w-full gap-2">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckSquare className="h-4 w-4" />}
@@ -222,14 +238,14 @@ function AiTab({ groups, subjects, teacherId, onCreated }: any) {
 }
 
 // ─── Manual Tab ─────────────────────────────────────────────────────
-function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
+function ManualTab({ subjects, teacherId, onCreated }: any) {
   const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
   const [importing, setImporting] = useState(false);
 
   const form = useForm<z.infer<typeof testSchema>>({
     resolver: zodResolver(testSchema),
-    defaultValues: { title: "", groupId: 0, subjectId: 0, questions: [{ question: "", options: ["", "", "", ""], correctIndex: 0 }] },
+    defaultValues: { title: "", subjectId: 0, questions: [{ question: "", options: ["", "", "", ""], correctIndex: 0 }] },
   });
   const { fields, append, remove, replace } = useFieldArray({ control: form.control, name: "questions" });
 
@@ -238,12 +254,21 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
     try {
       const fd = new FormData();
       fd.append("file", file);
+      const formTitle = form.getValues("title");
+      const formSubjectId = form.getValues("subjectId");
+      if (formTitle?.trim()) fd.append("title", formTitle.trim());
+      if (formSubjectId) fd.append("subjectId", String(formSubjectId));
       const r = await fetch("/api/tests/import-questions", { method: "POST", credentials: "include", body: fd });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data?.error || "Faylni o'qib bo'lmadi");
       if (data.questions?.length) {
         replace(data.questions);
-        toast({ title: `✅ ${data.questions.length} ta savol fayldan yuklandi` });
+        const desc = data.warnings?.length
+          ? data.warnings[0]
+          : data.source === "ai"
+            ? "AI savollarni o'qidi va to'g'ri javoblarni aniqladi."
+            : undefined;
+        toast({ title: `✅ ${data.questions.length} ta savol fayldan yuklandi`, description: desc });
       }
     } catch (err: any) {
       toast({ title: "Xatolik", description: err?.message || "Import xatoligi", variant: "destructive" });
@@ -253,7 +278,7 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
 
   const onSubmit = async (values: z.infer<typeof testSchema>) => {
     try {
-      const payload: any = { title: values.title, groupId: values.groupId, subjectId: values.subjectId, questions: values.questions };
+      const payload: any = { title: values.title, subjectId: values.subjectId, questions: values.questions };
       if (teacherId) payload.teacherId = teacherId;
       const r = await apiFetch("/tests", {
         method: "POST",
@@ -265,7 +290,7 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
       }
       toast({ title: "✅ Test muvaffaqiyatli yaratildi" });
       setIsOpen(false);
-      form.reset({ title: "", groupId: 0, subjectId: 0, questions: [{ question: "", options: ["", "", "", ""], correctIndex: 0 }] });
+      form.reset({ title: "", subjectId: 0, questions: [{ question: "", options: ["", "", "", ""], correctIndex: 0 }] });
       onCreated();
     } catch (err: any) { toast({ title: err?.message || "Xatolik yuz berdi", variant: "destructive" }); }
   };
@@ -283,16 +308,7 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
               <FormField control={form.control} name="title" render={({ field }) => (
                 <FormItem><FormLabel>Test nomi</FormLabel><FormControl><Input placeholder="Masalan: 1-bob yakuniy test" {...field} /></FormControl><FormMessage /></FormItem>
               )} />
-              <div className="grid grid-cols-2 gap-4">
-                <FormField control={form.control} name="groupId" render={({ field }) => (
-                  <FormItem><FormLabel>Guruh</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
-                      <FormControl><SelectTrigger><SelectValue placeholder="Guruh tanlang" /></SelectTrigger></FormControl>
-                      <SelectContent>{groups?.map((g: any) => <SelectItem key={g.id} value={g.id.toString()}>{g.name}</SelectItem>)}</SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )} />
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <FormField control={form.control} name="subjectId" render={({ field }) => (
                   <FormItem><FormLabel>Fan</FormLabel>
                     <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
@@ -306,26 +322,30 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-3 py-2">
                   <Upload className="h-4 w-4 text-primary" />
-                  <span className="text-sm text-muted-foreground">Excel/CSV fayldan savollarni yuklash</span>
+                  <span className="text-sm text-muted-foreground">Rasm, PDF, Excel, Word, CSV, JSON yoki matn — AI to'g'ri javoblarni belgilaydi</span>
                   <label className="ml-auto">
                     <input
                       type="file"
-                      accept=".xlsx,.csv,.tsv"
+                      accept="image/*,.pdf,.xlsx,.xls,.csv,.tsv,.docx,.doc,.txt,.md,.json"
                       className="hidden"
+                      disabled={importing}
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) importFile(file);
                         e.currentTarget.value = "";
                       }}
                     />
-                    <span className="inline-flex items-center rounded-md border px-3 py-1.5 text-sm cursor-pointer hover:bg-muted">
+                    <span className={`inline-flex items-center rounded-md border px-3 py-1.5 text-sm ${importing ? "cursor-wait opacity-70" : "cursor-pointer hover:bg-muted"}`}>
                       {importing ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1" />}
-                      Fayl tanlash
+                      {importing ? "AI o'qimoqda..." : "Fayl tanlash"}
                     </span>
                   </label>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Fayl ustunlari: <b>Savol | A | B | C | D | To'g'ri javob (A/B/C/D)</b>
+                  Istalgan formatni yuklash mumkin: <b>rasm (.png, .jpg)</b>, <b>PDF</b>, <b>Excel (.xlsx, .xls)</b>,{" "}
+                  <b>Word (.docx)</b>, <b>CSV</b>, <b>JSON</b> yoki matn. AI savollar va variantlarni ajratib oladi hamda
+                  har bir savolning <b>to'g'ri javobini avtomatik topib belgilaydi</b> (faylda javob ko'rsatilgan bo'lsa, o'shanga tayanadi).
+                  Sarlavha qatori bo'lsa avtomatik o'tkaziladi.
                 </p>
                 <div className="flex items-center justify-between">
                   <h3 className="font-semibold">Savollar</h3>
@@ -379,7 +399,7 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
 }
 
 // ─── Edit Test Dialog ────────────────────────────────────────────────
-function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { testId: number; groups: any[]; subjects: any[]; onUpdated: () => void; onClose: () => void }) {
+function EditTestDialog({ testId, subjects, onUpdated, onClose }: { testId: number; subjects: any[]; onUpdated: () => void; onClose: () => void }) {
   const { toast } = useToast();
   const { data: testDetail, isLoading } = useQuery<any>({
     queryKey: ["test-detail-teacher", testId],
@@ -388,7 +408,6 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
   });
 
   const [title, setTitle] = useState("");
-  const [groupId, setGroupId] = useState("");
   const [subjectId, setSubjectId] = useState("");
   const [questions, setQuestions] = useState([{ question: "", options: ["", "", "", ""], correctIndex: 0 }]);
   const [saving, setSaving] = useState(false);
@@ -397,7 +416,6 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
   useEffect(() => {
     if (testDetail) {
       setTitle(testDetail.title || "");
-      setGroupId(String(testDetail.groupId || ""));
       setSubjectId(String(testDetail.subjectId || ""));
       setQuestions(testDetail.questions?.length ? testDetail.questions : [{ question: "", options: ["", "", "", ""], correctIndex: 0 }]);
       setInitialized(true);
@@ -412,12 +430,17 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
     setQuestions((q) => q.map((item, idx) => idx === qi ? { ...item, options: item.options.map((o, j) => j === oi ? val : o) } : item));
 
   const save = async () => {
-    if (!title.trim() || !groupId || !subjectId) { toast({ title: "Barcha maydonlarni to'ldiring", variant: "destructive" }); return; }
+    if (!title.trim() || !subjectId) { toast({ title: "Test nomi va fanni kiriting", variant: "destructive" }); return; }
     setSaving(true);
     try {
       const r = await apiFetch(`/tests/${testId}`, {
         method: "PATCH",
-        body: JSON.stringify({ title: title.trim(), groupId: parseInt(groupId), subjectId: parseInt(subjectId), questions }),
+        body: JSON.stringify({
+          title: title.trim(),
+          groupId: null,
+          subjectId: parseInt(subjectId),
+          questions,
+        }),
       });
       if (!r.ok) throw new Error();
       toast({ title: "✅ Test yangilandi!" });
@@ -437,12 +460,6 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
       <div className="space-y-4">
         <div><Label>Test nomi *</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1" /></div>
         <div className="grid grid-cols-2 gap-3">
-          <div><Label>Guruh *</Label>
-            <Select value={groupId} onValueChange={setGroupId}>
-              <SelectTrigger className="mt-1"><SelectValue placeholder="Tanlang" /></SelectTrigger>
-              <SelectContent>{groups?.map((g: any) => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
           <div><Label>Fan *</Label>
             <Select value={subjectId} onValueChange={setSubjectId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Tanlang" /></SelectTrigger>
@@ -492,7 +509,6 @@ export default function TeacherTestsPage() {
   const { toast } = useToast();
 
   const { data: tests, isLoading } = useListTests({});
-  const { data: groups } = useListGroups({ teacherId: user?.profileId ?? undefined });
   const { data: subjects } = useListSubjects();
   const deleteTest = useDeleteTest();
   const [editTestId, setEditTestId] = useState<number | null>(null);
@@ -523,7 +539,6 @@ export default function TeacherTestsPage() {
 
         <TabsContent value="ai" className="mt-4">
           <AiTab
-            groups={groups}
             subjects={subjects}
             teacherId={user?.profileId ?? 0}
             onCreated={() => queryClient.invalidateQueries({ queryKey: getListTestsQueryKey() })}
@@ -532,7 +547,6 @@ export default function TeacherTestsPage() {
 
         <TabsContent value="manual" className="mt-4">
           <ManualTab
-            groups={groups}
             subjects={subjects}
             teacherId={user?.profileId ?? 0}
             onCreated={() => queryClient.invalidateQueries({ queryKey: getListTestsQueryKey() })}
@@ -568,8 +582,11 @@ export default function TeacherTestsPage() {
                   </CardHeader>
                   <CardContent className="space-y-2">
                     <div className="flex flex-wrap gap-2">
-                      <Badge variant="secondary">{t.groupName}</Badge>
+                      <Badge variant="secondary">{t.groupName || "Barcha guruhlar"}</Badge>
                       <Badge variant="outline">{t.subjectName}</Badge>
+                      {(t.authorName || t.teacherName) && (
+                        <Badge variant="outline">{t.authorName || t.teacherName}</Badge>
+                      )}
                     </div>
                     <div className="flex items-center gap-1 text-sm text-muted-foreground">
                       <HelpCircle className="h-3.5 w-3.5" /> {t.questionCount} ta savol
@@ -587,7 +604,6 @@ export default function TeacherTestsPage() {
         {editTestId && (
           <EditTestDialog
             testId={editTestId}
-            groups={groups as any[] ?? []}
             subjects={subjects as any[] ?? []}
             onUpdated={() => queryClient.invalidateQueries({ queryKey: getListTestsQueryKey() })}
             onClose={() => setEditTestId(null)}

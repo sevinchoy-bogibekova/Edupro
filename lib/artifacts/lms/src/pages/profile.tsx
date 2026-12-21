@@ -13,25 +13,35 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Loader2, KeyRound, User as UserIcon } from "lucide-react";
 import { useEffect } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { AiSettingsCard } from "@/components/ai-settings-card";
+
+const roleLabels: Record<string, string> = {
+  owner: "Sayt egasi",
+  admin: "Administrator",
+  teacher: "O'qituvchi",
+  student: "O'quvchi",
+  parent: "Ota-ona",
+  receptionist: "Qabulxona",
+};
 
 const profileSchema = z.object({
-  firstName: z.string().min(1, "First name is required"),
-  lastName: z.string().min(1, "Last name is required"),
+  firstName: z.string().min(1, "Ism kiritilishi shart"),
+  lastName: z.string().min(1, "Familiya kiritilishi shart"),
   phone: z.string().optional(),
-  photoUrl: z.string().url("Must be a valid URL").optional().or(z.literal("")),
+  photoUrl: z.string().url("To'g'ri URL kiriting").optional().or(z.literal("")),
 });
 
 const passwordSchema = z.object({
-  currentPassword: z.string().min(1, "Current password is required"),
-  newPassword: z.string().min(6, "New password must be at least 6 characters"),
+  currentPassword: z.string().min(1, "Joriy parolni kiriting"),
+  newPassword: z.string().min(8, "Yangi parol kamida 8 ta belgidan iborat bo'lishi kerak"),
   confirmPassword: z.string()
 }).refine((data) => data.newPassword === data.confirmPassword, {
-  message: "Passwords do not match",
+  message: "Parollar mos kelmadi",
   path: ["confirmPassword"],
 });
 
 export default function ProfilePage() {
-  // staleTime: 0 — sahifaga kirganда har doim yangi ma'lumot olish
+  // staleTime: 0 — sahifaga kirganda har doim yangi ma'lumot olish
   const { data: user, isLoading } = useGetMe({ query: { queryKey: getGetMeQueryKey(), staleTime: 0, refetchOnMount: "always" } });
   const { refetchUser } = useAuth();
   const queryClient = useQueryClient();
@@ -57,6 +67,8 @@ export default function ProfilePage() {
       confirmPassword: "",
     },
   });
+
+  const isOwner = user?.role === "owner";
 
   // Reset form when user data loads
   useEffect(() => {
@@ -92,13 +104,13 @@ export default function ProfilePage() {
       } 
     }, {
       onSuccess: () => {
-        toast({ title: "Password changed successfully" });
+        toast({ title: "Parol muvaffaqiyatli o'zgartirildi" });
         passwordForm.reset();
       },
       onError: (err: any) => {
         toast({ 
-          title: "Failed to change password", 
-          description: err.error || "Please check your current password.",
+          title: "Parolni o'zgartirib bo'lmadi", 
+          description: err.error || "Joriy parolni tekshiring.",
           variant: "destructive" 
         });
       }
@@ -112,8 +124,8 @@ export default function ProfilePage() {
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       <div>
-        <h1 className="text-3xl font-serif font-bold tracking-tight">Account Settings</h1>
-        <p className="text-muted-foreground mt-1">Manage your personal information and security.</p>
+        <h1 className="text-3xl font-serif font-bold tracking-tight">Profil sozlamalari</h1>
+        <p className="text-muted-foreground mt-1">Shaxsiy ma'lumotlaringiz va xavfsizlikni boshqarish.</p>
       </div>
 
       <div className="grid gap-6 md:grid-cols-3">
@@ -129,7 +141,7 @@ export default function ProfilePage() {
               <h3 className="text-xl font-bold">{user?.firstName} {user?.lastName}</h3>
               <p className="text-sm text-muted-foreground">{user?.username}</p>
               <div className="mt-4 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize bg-primary/10 text-primary">
-                {user?.role} Account
+                {roleLabels[user?.role || ""] || user?.role}
               </div>
             </CardContent>
           </Card>
@@ -139,20 +151,20 @@ export default function ProfilePage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <UserIcon className="h-5 w-5 text-primary" /> Personal Information
+                <UserIcon className="h-5 w-5 text-primary" /> Shaxsiy ma'lumotlar
               </CardTitle>
-              <CardDescription>Update your contact details and public profile.</CardDescription>
+              <CardDescription>Aloqa ma'lumotlari va ochiq profilingizni yangilang.</CardDescription>
             </CardHeader>
             <CardContent>
               <Form {...profileForm}>
                 <form id="profile-form" onSubmit={profileForm.handleSubmit(onProfileSubmit)} className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField
                       control={profileForm.control}
                       name="firstName"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>First Name</FormLabel>
+                          <FormLabel>Ismi</FormLabel>
                           <FormControl><Input {...field} /></FormControl>
                           <FormMessage />
                         </FormItem>
@@ -163,7 +175,7 @@ export default function ProfilePage() {
                       name="lastName"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Last Name</FormLabel>
+                          <FormLabel>Familiyasi</FormLabel>
                           <FormControl><Input {...field} /></FormControl>
                           <FormMessage />
                         </FormItem>
@@ -175,8 +187,8 @@ export default function ProfilePage() {
                     name="phone"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Phone Number</FormLabel>
-                        <FormControl><Input {...field} placeholder="+1 (555) 000-0000" /></FormControl>
+                        <FormLabel>Telefon raqami</FormLabel>
+                        <FormControl><Input {...field} placeholder="+998 90 123 45 67" /></FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
@@ -186,8 +198,8 @@ export default function ProfilePage() {
                     name="photoUrl"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Profile Picture URL</FormLabel>
-                        <FormControl><Input {...field} placeholder="https://example.com/photo.jpg" /></FormControl>
+                        <FormLabel>Profil rasmi (URL)</FormLabel>
+                        <FormControl><Input {...field} placeholder="https://example.com/rasm.jpg" /></FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
@@ -198,7 +210,7 @@ export default function ProfilePage() {
             <CardFooter className="border-t bg-muted/20 px-6 py-4">
               <Button type="submit" form="profile-form" disabled={updateProfile.isPending}>
                 {updateProfile.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                Save Changes
+                Saqlash
               </Button>
             </CardFooter>
           </Card>
@@ -206,9 +218,9 @@ export default function ProfilePage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <KeyRound className="h-5 w-5 text-destructive" /> Change Password
+                <KeyRound className="h-5 w-5 text-destructive" /> Parolni o'zgartirish
               </CardTitle>
-              <CardDescription>Ensure your account is using a long, random password to stay secure.</CardDescription>
+              <CardDescription>Xavfsizlik uchun uzun va tasodifiy paroldan foydalaning.</CardDescription>
             </CardHeader>
             <CardContent>
               <Form {...passwordForm}>
@@ -218,19 +230,19 @@ export default function ProfilePage() {
                     name="currentPassword"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Current Password</FormLabel>
+                        <FormLabel>Joriy parol</FormLabel>
                         <FormControl><Input type="password" {...field} /></FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField
                       control={passwordForm.control}
                       name="newPassword"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>New Password</FormLabel>
+                          <FormLabel>Yangi parol</FormLabel>
                           <FormControl><Input type="password" {...field} /></FormControl>
                           <FormMessage />
                         </FormItem>
@@ -241,7 +253,7 @@ export default function ProfilePage() {
                       name="confirmPassword"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Confirm Password</FormLabel>
+                          <FormLabel>Parolni tasdiqlang</FormLabel>
                           <FormControl><Input type="password" {...field} /></FormControl>
                           <FormMessage />
                         </FormItem>
@@ -254,10 +266,12 @@ export default function ProfilePage() {
             <CardFooter className="border-t bg-muted/20 px-6 py-4">
               <Button type="submit" form="password-form" variant="destructive" disabled={changePassword.isPending}>
                 {changePassword.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                Update Password
+                Parolni yangilash
               </Button>
             </CardFooter>
           </Card>
+
+          {isOwner && <AiSettingsCard />}
         </div>
       </div>
     </div>

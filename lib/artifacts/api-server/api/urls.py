@@ -5,7 +5,7 @@ from api.views import (
     attendance, grades, exams, homework, tests, payments,
     complaints, content, contracts, meetings, messages,
     notifications, courses, leaderboard, achievements,
-    audit, users, dashboard, public, health, group_chat,
+    audit, users, dashboard, public, health, group_chat, app, owner,
 )
  
 urlpatterns = [
@@ -23,6 +23,9 @@ urlpatterns = [
     path("users", method_router(GET=users.list_users, POST=users.create_user)),
     path("users/<int:pk>/reset-password", users.reset_password),
     path("users/<int:pk>/username", users.update_username),
+    path("users/<int:pk>/center", users.update_user_center),
+    path("users/<int:pk>/active", users.set_user_active),
+    path("users/<int:pk>/logout-all", users.logout_user_sessions),
  
     # Subjects
     path("subjects", method_router(GET=subjects.list_subjects, POST=subjects.create_subject)),
@@ -144,6 +147,7 @@ urlpatterns = [
  
     # Audit
     path("audit-logs", audit.list_audit_logs),
+    path("audit-logs/stats", audit.audit_stats),
  
     # Dashboard
     path("dashboard/admin", dashboard.admin_dashboard),
@@ -158,4 +162,26 @@ urlpatterns = [
     path("public/top-teachers", public.public_top_teachers),
     path("public/news", public.public_news),
     path("public/events", public.public_events),
+
+    # Mobil ilova (APK) ma'lumoti
+    path("app/android", app.android_app),
+
+    # Sayt egasi (owner) — markazlar va daromad hisoboti
+    path("owner/overview", owner.overview),
+    path("owner/centers", owner.centers),
+    path("owner/centers/<int:pk>", owner.center_detail),
+    path("owner/centers/<int:pk>/admin", owner.center_admin),
+    path("owner/students", owner.owner_students),
+    path("owner/students/<int:pk>/center", owner.assign_student_center),
+    path("owner/payments", owner.owner_payments),
+
+    # Sayt egasi: AI sozlamalari
+    path("owner/ai-settings", owner.ai_settings),
+    path("owner/ai-settings/save", owner.update_ai_settings),
+    path("owner/ai-settings/test", owner.test_ai_settings),
+
+    # Sayt egasi: shaxsiy yozishmalar nazorati
+    path("owner/messages", messages.owner_conversations),
+    path("owner/messages/thread", messages.owner_thread),
+    path("owner/messages/<int:pk>", messages.delete_private_message),
 ]

@@ -124,7 +124,7 @@ export default function StudentGradesPage() {
                       <TableRow key={t.id}>
                         <TableCell className="font-medium">{t.title}</TableCell>
                         <TableCell>
-                          <Badge variant="secondary">{t.groupName}</Badge>
+                          <Badge variant="secondary">{t.groupName || "Barcha guruhlar"}</Badge>
                         </TableCell>
                         <TableCell className="text-muted-foreground text-sm">{t.subjectName}</TableCell>
                         <TableCell>

@@ -130,46 +130,46 @@ export default function AdminTeachersPage() {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-3xl font-serif font-bold tracking-tight">Teachers</h1>
-          <p className="text-muted-foreground mt-1">Manage teaching staff and assignments.</p>
+          <h1 className="text-3xl font-serif font-bold tracking-tight">O'qituvchilar</h1>
+          <p className="text-muted-foreground mt-1">O'qituvchilar tarkibi va fan taqsimotini boshqarish.</p>
         </div>
         <Dialog open={isCreateOpen} onOpenChange={(open) => {
           setIsCreateOpen(open);
           if (!open) { setEditingId(null); form.reset({ firstName: "", lastName: "", username: "", password: "", phone: "" }); }
         }}>
           <DialogTrigger asChild>
-            <Button><Plus className="mr-2 h-4 w-4" /> Add Teacher</Button>
+            <Button><Plus className="mr-2 h-4 w-4" /> O'qituvchi qo'shish</Button>
           </DialogTrigger>
           <DialogContent className="max-w-xl">
             <DialogHeader>
-              <DialogTitle>{editingId ? "Edit Teacher" : "Create Teacher"}</DialogTitle>
+              <DialogTitle>{editingId ? "O'qituvchini tahrirlash" : "Yangi o'qituvchi"}</DialogTitle>
             </DialogHeader>
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField control={form.control} name="firstName" render={({ field }) => (
-                    <FormItem><FormLabel>First Name</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                    <FormItem><FormLabel>Ismi</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                   )} />
                   <FormField control={form.control} name="lastName" render={({ field }) => (
-                    <FormItem><FormLabel>Last Name</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                    <FormItem><FormLabel>Familiyasi</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                   )} />
                 </div>
                 {!editingId && (
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField control={form.control} name="username" render={({ field }) => (
-                      <FormItem><FormLabel>Username</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                      <FormItem><FormLabel>Login</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                     )} />
                     <FormField control={form.control} name="password" render={({ field }) => (
-                      <FormItem><FormLabel>Password</FormLabel><FormControl><Input type="password" {...field} /></FormControl><FormMessage /></FormItem>
+                      <FormItem><FormLabel>Parol</FormLabel><FormControl><Input type="password" {...field} /></FormControl><FormMessage /></FormItem>
                     )} />
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField control={form.control} name="subjectId" render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Primary Subject</FormLabel>
+                      <FormLabel>Asosiy fan</FormLabel>
                       <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
-                        <FormControl><SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger></FormControl>
+                        <FormControl><SelectTrigger><SelectValue placeholder="Tanlang" /></SelectTrigger></FormControl>
                         <SelectContent>
                           {subjects?.map(s => <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>)}
                         </SelectContent>
@@ -178,14 +178,14 @@ export default function AdminTeachersPage() {
                     </FormItem>
                   )} />
                   <FormField control={form.control} name="experienceYears" render={({ field }) => (
-                    <FormItem><FormLabel>Experience (Years)</FormLabel><FormControl><Input type="number" {...field} /></FormControl><FormMessage /></FormItem>
+                    <FormItem><FormLabel>Tajriba (yil)</FormLabel><FormControl><Input type="number" {...field} /></FormControl><FormMessage /></FormItem>
                   )} />
                 </div>
                 <FormField control={form.control} name="phone" render={({ field }) => (
-                  <FormItem><FormLabel>Phone</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                  <FormItem><FormLabel>Telefon</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                 )} />
                 <DialogFooter>
-                  <Button type="submit" disabled={createTeacher.isPending || updateTeacher.isPending}>Save Teacher</Button>
+                  <Button type="submit" disabled={createTeacher.isPending || updateTeacher.isPending}>Saqlash</Button>
                 </DialogFooter>
               </form>
             </Form>
@@ -195,25 +195,25 @@ export default function AdminTeachersPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><UserSquare className="h-5 w-5 text-secondary" /> Staff Directory</CardTitle>
+          <CardTitle className="flex items-center gap-2"><UserSquare className="h-5 w-5 text-secondary" /> O'qituvchilar ro'yxati</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Teacher</TableHead>
-                  <TableHead>Subject</TableHead>
-                  <TableHead>Experience</TableHead>
-                  <TableHead>Groups</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>O'qituvchi</TableHead>
+                  <TableHead>Fan</TableHead>
+                  <TableHead>Tajriba</TableHead>
+                  <TableHead>Guruhlar</TableHead>
+                  <TableHead className="text-right">Amallar</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  <TableRow><TableCell colSpan={5} className="text-center py-8">Loading...</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={5} className="text-center py-8">Yuklanmoqda...</TableCell></TableRow>
                 ) : teachers?.length === 0 ? (
-                  <TableRow><TableCell colSpan={5} className="text-center py-8">No teachers found.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={5} className="text-center py-8">O'qituvchilar topilmadi.</TableCell></TableRow>
                 ) : (
                   teachers?.map((teacher) => (
                     <TableRow key={teacher.id}>
@@ -233,10 +233,10 @@ export default function AdminTeachersPage() {
                         {teacher.subjectName ? (
                           <span className="bg-secondary/10 text-secondary-foreground px-2 py-1 rounded text-xs font-medium">{teacher.subjectName}</span>
                         ) : (
-                          <span className="text-muted-foreground text-xs italic">General</span>
+                          <span className="text-muted-foreground text-xs italic">Umumiy</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-sm">{teacher.experienceYears ? `${teacher.experienceYears} yrs` : '-'}</TableCell>
+                      <TableCell className="text-sm">{teacher.experienceYears ? `${teacher.experienceYears} yil` : '-'}</TableCell>
                       <TableCell className="text-sm font-medium">{teacher.groupCount}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">

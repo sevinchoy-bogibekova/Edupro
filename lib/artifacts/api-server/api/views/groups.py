@@ -6,7 +6,22 @@ from django.views.decorators.http import require_http_methods
 from django.db import connection
 from django.db.utils import IntegrityError
 from django.http import HttpResponse
-from api.utils import require_auth, require_role, log_action, fetchall_dict, fetchone_dict, hash_password, json_response
+from api.utils import (
+    require_auth, require_role, log_action, describe_fields, fetchall_dict,
+    fetchone_dict, hash_password, json_response, center_scope,
+)
+
+
+def center_condition(request, column, params, allow_unassigned=False):
+    """Markaz administratori uchun guruh filtri."""
+    center_id = center_scope(request)
+    if center_id is None:
+        return None
+    if allow_unassigned:
+        params.extend([center_id, center_id])
+        return f"({column}=%s OR {column} IS NULL)"
+    params.append(center_id)
+    return f"{column}=%s"
  
  
 def group_view_query(where="", params=None):
@@ -14,10 +29,12 @@ def group_view_query(where="", params=None):
         SELECT g.id, g.name, g.teacher_id, g.subject_id, s.name as subject_name,
                g.start_date, g.end_date, g.start_time, g.end_time,
                g.schedule_days, g.schedule_type, g.active,
+               g.center_id, c.name as center_name,
                u.first_name as teacher_first_name, u.last_name as teacher_last_name,
                (SELECT COUNT(*) FROM students st WHERE st.group_id=g.id) as student_count
         FROM groups g
         LEFT JOIN subjects s ON s.id = g.subject_id
+        LEFT JOIN centers c ON c.id = g.center_id
         LEFT JOIN teachers t ON t.id = g.teacher_id
         LEFT JOIN users u ON u.id = t.user_id
     """
@@ -42,6 +59,7 @@ def row_to_view(row):
         "scheduleDays": row["schedule_days"], "scheduleType": row["schedule_type"],
         "active": row["active"],
         "studentCount": row["student_count"],
+        "centerId": row["center_id"], "centerName": row["center_name"],
     }
  
  
@@ -57,6 +75,9 @@ def list_groups(request):
             params.append(int(request.GET["teacherId"]))
         except (TypeError, ValueError):
             pass
+    cond = center_condition(request, "g.center_id", params)
+    if cond:
+        conditions.append(cond)
     where = " AND ".join(conditions)
     rows = group_view_query(where, params)
     return json_response([row_to_view(r) for r in rows])
@@ -66,7 +87,10 @@ def list_groups(request):
 @require_http_methods(["GET"])
 @require_auth
 def get_group(request, pk):
-    rows = group_view_query("g.id=%s", [pk])
+    params = []
+    cond = center_condition(request, "g.center_id", params)
+    where = "g.id=%s" + (f" AND {cond}" if cond else "")
+    rows = group_view_query(where, [pk] + params)
     if not rows:
         return json_response({"error": "Group not found"}, 404)
     view = row_to_view(rows[0])
@@ -99,21 +123,29 @@ def create_group(request):
  
     if not body.get("name"):
         return json_response({"error": "name majburiy"}, 400)
+
+    start_date = (str(body.get("startDate") or "")).strip()
+    if not start_date:
+        return json_response({"error": "Boshlanish sanasi kiritilishi shart"}, 400)
  
     with connection.cursor() as cursor:
         cursor.execute(
             """INSERT INTO groups (name, teacher_id, subject_id, start_date, end_date,
-               start_time, end_time, schedule_days, schedule_type, active)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+               start_time, end_time, schedule_days, schedule_type, active, center_id)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                       COALESCE(%s, (SELECT id FROM centers
+                                     ORDER BY is_active DESC, id LIMIT 1))) RETURNING id""",
             [body["name"], body.get("teacherId"), body.get("subjectId"),
-             body.get("startDate"), body.get("endDate"),
+             start_date, body.get("endDate") or None,
              body.get("startTime"), body.get("endTime"),
               body.get("scheduleDays"), body.get("scheduleType", "offline"),
-              bool(body.get("active", False))],
+              bool(body.get("active", False)),
+              center_scope(request) or body.get("centerId") or None],
         )
         group_id = cursor.fetchone()[0]
  
-    log_action(request, "create_group", body["name"])
+    log_action(request, "create_group",
+               f"{body['name']} guruhi qo'shildi (boshlanish: {start_date})")
     rows = group_view_query("g.id=%s", [group_id])
     return json_response(row_to_view(rows[0]), 201)
  
@@ -133,11 +165,22 @@ def update_group(request, pk):
         "startDate": "start_date", "endDate": "end_date",
         "startTime": "start_time", "endTime": "end_time",
         "scheduleDays": "schedule_days", "scheduleType": "schedule_type",
-        "active": "active",
+        "active": "active", "centerId": "center_id",
     }
     updates = {field_map[k]: v for k, v in body.items() if k in field_map}
+    scope = center_scope(request)
+    if scope is not None:
+        updates["center_id"] = scope
     if not updates:
         return json_response({"error": "No fields to update"}, 400)
+
+    if scope is not None:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM groups WHERE id=%s AND center_id=%s", [pk, scope]
+            )
+            if not cursor.fetchone():
+                return json_response({"error": "Group not found"}, 404)
  
     set_clause = ", ".join(f"{k}=%s" for k in updates)
     with connection.cursor() as cursor:
@@ -150,8 +193,8 @@ def update_group(request, pk):
     if not row:
         return json_response({"error": "Group not found"}, 404)
  
-    log_action(request, "update_group", f"{updates.get('name', str(pk))} guruhi tahrirlandi (maydonlar: {', '.join(updates)})")
     rows = group_view_query("g.id=%s", [pk])
+    log_action(request, "update_group", f"{updates.get('name') or rows[0]['name']} guruhi tahrirlandi (maydonlar: {describe_fields(updates)})")
     return json_response(row_to_view(rows[0]))
  
  
@@ -160,9 +203,16 @@ def update_group(request, pk):
 @require_auth
 @require_role("admin")
 def delete_group(request, pk):
+    scope = center_scope(request)
     try:
         with connection.cursor() as cursor:
-            cursor.execute("DELETE FROM groups WHERE id=%s RETURNING name", [pk])
+            if scope is not None:
+                cursor.execute(
+                    "DELETE FROM groups WHERE id=%s AND center_id=%s RETURNING name",
+                    [pk, scope],
+                )
+            else:
+                cursor.execute("DELETE FROM groups WHERE id=%s RETURNING name", [pk])
             row = cursor.fetchone()
     except IntegrityError:
         return json_response(
@@ -171,7 +221,7 @@ def delete_group(request, pk):
         )
     if not row:
         return json_response({"error": "Group not found"}, 404)
-    log_action(request, "delete_group", row[0])
+    log_action(request, "delete_group", f"{row[0]} guruhi o'chirildi")
     return HttpResponse(status=204)
 
 
@@ -180,11 +230,20 @@ def delete_group(request, pk):
 @require_auth
 @require_role("admin", "receptionist")
 def activate_group(request, pk):
+    scope = center_scope(request)
     with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT name, (SELECT COUNT(*) FROM students WHERE group_id=groups.id) FROM groups WHERE id=%s",
-            [pk],
-        )
+        if scope is not None:
+            cursor.execute(
+                "SELECT name, (SELECT COUNT(*) FROM students WHERE group_id=groups.id) "
+                "FROM groups WHERE id=%s AND center_id=%s",
+                [pk, scope],
+            )
+        else:
+            cursor.execute(
+                "SELECT name, (SELECT COUNT(*) FROM students WHERE group_id=groups.id) "
+                "FROM groups WHERE id=%s",
+                [pk],
+            )
         row = cursor.fetchone()
         if not row:
             return json_response({"error": "Group not found"}, 404)
@@ -214,7 +273,7 @@ def activate_group(request, pk):
         while True:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "SELECT id FROM users WHERE username=%s AND id!=%s",
+                    "SELECT id FROM users WHERE LOWER(username)=LOWER(%s) AND id!=%s",
                     [username, st["user_id"]],
                 )
                 if not cursor.fetchone():

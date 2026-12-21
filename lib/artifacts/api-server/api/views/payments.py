@@ -3,7 +3,35 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.db import connection
 from django.http import HttpResponse
-from api.utils import require_auth, require_role, log_action, fetchall_dict, json_response, get_int_param, BadQueryParam
+from api.utils import (
+    require_auth, require_role, log_action, fetchall_dict, json_response,
+    get_int_param, BadQueryParam, center_scope,
+)
+
+CENTER_EXPR = "COALESCE(st.center_id, g.center_id)"
+
+
+def center_condition(request, params):
+    center_id = center_scope(request)
+    if center_id is None:
+        return None
+    params.append(center_id)
+    return f"{CENTER_EXPR}=%s"
+
+
+def student_in_scope(request, student_id):
+    """Markaz administratori o'z markazidagi o'quvchigagina tegadi."""
+    center_id = center_scope(request)
+    if center_id is None:
+        return True
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """SELECT 1 FROM students st
+               LEFT JOIN groups g ON g.id=st.group_id
+               WHERE st.id=%s AND COALESCE(st.center_id, g.center_id)=%s""",
+            [student_id, center_id],
+        )
+        return bool(cursor.fetchone())
 
 
 # To'lov holatlari:
@@ -91,6 +119,9 @@ def list_payments(request):
     if request.GET.get("month"):
         conditions.append("p.month=%s")
         params.append(request.GET["month"])
+    cond = center_condition(request, params)
+    if cond:
+        conditions.append(cond)
     where = " AND ".join(conditions)
     rows = payment_view_query(where, params)
     return json_response([to_view(r) for r in rows])
@@ -101,6 +132,9 @@ def list_payments(request):
 @require_auth
 @require_role("admin", "receptionist")
 def group_payment_summary(request):
+    scope = center_scope(request)
+    where = " WHERE g.center_id=%s" if scope is not None else ""
+    params = [scope] if scope is not None else []
     with connection.cursor() as cursor:
         cursor.execute(
             """SELECT g.id, g.name, COUNT(DISTINCT st.id)::int AS student_count,
@@ -116,7 +150,9 @@ def group_payment_summary(request):
                FROM groups g
                LEFT JOIN students st ON st.group_id=g.id
                LEFT JOIN payments p ON p.student_id=st.id
-               GROUP BY g.id, g.name ORDER BY g.name"""
+               """ + where + """
+               GROUP BY g.id, g.name ORDER BY g.name""",
+            params,
         )
         return json_response([
             {"groupId": r[0], "groupName": r[1], "studentCount": r[2],
@@ -144,6 +180,9 @@ def list_debtors(request):
     except BadQueryParam as e:
         return json_response({"error": str(e)}, 400)
 
+    cond = center_condition(request, params)
+    if cond:
+        conditions.append(cond)
     rows = payment_view_query(" AND ".join(conditions), params)
 
     grouped = {}
@@ -239,6 +278,9 @@ def create_payment(request):
         if body.get(f) is None:
             return json_response({"error": f"{f} majburiy"}, 400)
 
+    if not student_in_scope(request, body["studentId"]):
+        return json_response({"error": "Bu o'quvchi boshqa markazga tegishli"}, 403)
+
     amount = int(body["amount"])
     if amount <= 0:
         return json_response({"error": "Summa 0 dan katta bo'lishi kerak"}, 400)
@@ -273,10 +315,20 @@ def update_payment(request, pk):
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
 
+    scope = center_scope(request)
+    where = "p.id=%s"
+    params = [pk]
+    if scope is not None:
+        where += " AND COALESCE(st.center_id, g.center_id)=%s"
+        params.append(scope)
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT student_id, amount, paid_amount, status, month FROM payments WHERE id=%s",
-            [pk],
+            """SELECT p.student_id, p.amount, p.paid_amount, p.status, p.month
+               FROM payments p
+               JOIN students st ON st.id=p.student_id
+               LEFT JOIN groups g ON g.id=st.group_id
+               WHERE """ + where,
+            params,
         )
         current = cursor.fetchone()
     if not current:
@@ -322,17 +374,31 @@ def update_payment(request, pk):
 @require_auth
 @require_role("admin", "receptionist")
 def delete_payment(request, pk):
+    scope = center_scope(request)
+    extra = " AND COALESCE(st.center_id, g.center_id)=%s" if scope is not None else ""
+    params = [pk] + ([scope] if scope is not None else [])
     with connection.cursor() as cursor:
         cursor.execute(
             """SELECT p.student_id, p.amount, p.month, u.first_name, u.last_name
                FROM payments p
                JOIN students st ON st.id=p.student_id
+               LEFT JOIN groups g ON g.id=st.group_id
                JOIN users u ON u.id=st.user_id
-               WHERE p.id=%s""",
-            [pk],
+               WHERE p.id=%s""" + extra,
+            params,
         )
         info = cursor.fetchone()
-        cursor.execute("DELETE FROM payments WHERE id=%s RETURNING id", [pk])
+        if scope is not None:
+            cursor.execute(
+                """DELETE FROM payments p USING students st
+                   LEFT JOIN groups g ON g.id=st.group_id
+                   WHERE p.id=%s AND p.student_id=st.id
+                     AND COALESCE(st.center_id, g.center_id)=%s
+                   RETURNING p.id""",
+                [pk, scope],
+            )
+        else:
+            cursor.execute("DELETE FROM payments WHERE id=%s RETURNING id", [pk])
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Payment not found"}, 404)

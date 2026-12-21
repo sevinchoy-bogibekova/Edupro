@@ -106,45 +106,45 @@ export default function AdminParentsPage() {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-3xl font-serif font-bold tracking-tight">Parents</h1>
-          <p className="text-muted-foreground mt-1">Manage parent accounts and access.</p>
+          <h1 className="text-3xl font-serif font-bold tracking-tight">Ota-onalar</h1>
+          <p className="text-muted-foreground mt-1">Ota-ona akkauntlari va ularning kirish huquqlarini boshqarish.</p>
         </div>
         <Dialog open={isCreateOpen} onOpenChange={(open) => {
           setIsCreateOpen(open);
           if (!open) { setEditingId(null); form.reset({ firstName: "", lastName: "", username: "", password: "", phone: "" }); }
         }}>
           <DialogTrigger asChild>
-            <Button><Plus className="mr-2 h-4 w-4" /> Add Parent</Button>
+            <Button><Plus className="mr-2 h-4 w-4" /> Ota-ona qo'shish</Button>
           </DialogTrigger>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>{editingId ? "Edit Parent" : "Create Parent"}</DialogTitle>
+              <DialogTitle>{editingId ? "Ota-onani tahrirlash" : "Yangi ota-ona"}</DialogTitle>
             </DialogHeader>
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField control={form.control} name="firstName" render={({ field }) => (
-                    <FormItem><FormLabel>First Name</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                    <FormItem><FormLabel>Ismi</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                   )}/>
                   <FormField control={form.control} name="lastName" render={({ field }) => (
-                    <FormItem><FormLabel>Last Name</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                    <FormItem><FormLabel>Familiyasi</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                   )}/>
                 </div>
                 {!editingId && (
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField control={form.control} name="username" render={({ field }) => (
-                      <FormItem><FormLabel>Username</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                      <FormItem><FormLabel>Login</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                     )}/>
                     <FormField control={form.control} name="password" render={({ field }) => (
-                      <FormItem><FormLabel>Password</FormLabel><FormControl><Input type="password" {...field} /></FormControl><FormMessage /></FormItem>
+                      <FormItem><FormLabel>Parol</FormLabel><FormControl><Input type="password" {...field} /></FormControl><FormMessage /></FormItem>
                     )}/>
                   </div>
                 )}
                 <FormField control={form.control} name="phone" render={({ field }) => (
-                  <FormItem><FormLabel>Phone</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                  <FormItem><FormLabel>Telefon</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                 )}/>
                 <DialogFooter>
-                  <Button type="submit" disabled={createParent.isPending || updateParent.isPending}>Save Parent</Button>
+                  <Button type="submit" disabled={createParent.isPending || updateParent.isPending}>Saqlash</Button>
                 </DialogFooter>
               </form>
             </Form>
@@ -154,25 +154,25 @@ export default function AdminParentsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" /> Registered Parents</CardTitle>
+          <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" /> Ro'yxatdagi ota-onalar</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Parent Name</TableHead>
-                  <TableHead>Username</TableHead>
-                  <TableHead>Contact</TableHead>
-                  <TableHead>Children Enrolled</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>Ota-ona</TableHead>
+                  <TableHead>Login</TableHead>
+                  <TableHead>Aloqa</TableHead>
+                  <TableHead>Farzandlari</TableHead>
+                  <TableHead className="text-right">Amallar</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  <TableRow><TableCell colSpan={5} className="text-center py-8">Loading...</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={5} className="text-center py-8">Yuklanmoqda...</TableCell></TableRow>
                 ) : parents?.length === 0 ? (
-                  <TableRow><TableCell colSpan={5} className="text-center py-8">No parents found.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={5} className="text-center py-8">Ota-onalar topilmadi.</TableCell></TableRow>
                 ) : (
                   parents?.map((parent) => (
                     <TableRow key={parent.id}>
@@ -185,7 +185,7 @@ export default function AdminParentsPage() {
                             <span key={child.id} className="bg-muted px-2 py-0.5 rounded text-xs font-medium">
                               {child.firstName}
                             </span>
-                          )) : <span className="text-muted-foreground italic text-xs">None</span>}
+                          )) : <span className="text-muted-foreground italic text-xs">Yo'q</span>}
                         </div>
                       </TableCell>
                       <TableCell className="text-right">

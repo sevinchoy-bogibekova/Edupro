@@ -1,0 +1,122 @@
+name: Android APK
+
+# Android APK'ni bulutda yig'adi (lokal kompyuterda JDK/SDK bo'lishi shart emas).
+#
+# Ishga tushirish:
+#   1. Repo → Actions → "Android APK" → Run workflow
+#   2. server_url ga sayt manzilini yozing (masalan https://edupro.uz)
+#   3. Tugagach: APK "Artifacts" bo'limidan yuklab olinadi va
+#      "publish" yoqilgan bo'lsa lib/artifacts/lms/public/downloads/edupro.apk
+#      ga commit qilinadi — shundan keyin saytdagi tugma avtomatik ishlaydi.
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "Sayt manzili (APK shu serverdan yuklaydi). Bo'sh qoldirilsa UI APK ichida bo'ladi."
+        required: false
+        default: ""
+      publish:
+        description: "APK'ni public/downloads/edupro.apk ga commit qilish"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    env:
+      PORT: "5000"
+      BASE_PATH: "/"
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Android SDK komponentlari
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+
+      - name: Bog'liqliklarni o'rnatish
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Capacitor paketlari
+        working-directory: lib/artifacts/lms
+        run: |
+          pnpm add @capacitor/core@^7 @capacitor/android@^7
+          pnpm add -D @capacitor/cli@^7
+
+      - name: Frontend build
+        working-directory: lib/artifacts/lms
+        run: pnpm build
+
+      - name: Capacitor sozlash
+        working-directory: lib/artifacts/lms
+        env:
+          SERVER_URL: ${{ inputs.server_url }}
+        run: |
+          node -e '
+          const fs = require("fs");
+          const p = "capacitor.config.json";
+          const c = JSON.parse(fs.readFileSync(p, "utf8"));
+          const url = (process.env.SERVER_URL || "").trim().replace(/\/+$/, "");
+          if (url) {
+            c.server = { url, androidScheme: "https", cleartext: false };
+          } else {
+            delete c.server;
+          }
+          fs.writeFileSync(p, JSON.stringify(c, null, 2) + "\n");
+          console.log("Rejim:", url ? "server " + url : "UI APK ichida (offline)");
+          '
+
+      - name: Android platformasi
+        working-directory: lib/artifacts/lms
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Gradle assembleDebug
+        working-directory: lib/artifacts/lms/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: APK'ni sayt papkasiga ko'chirish
+        run: |
+          mkdir -p lib/artifacts/lms/public/downloads
+          cp lib/artifacts/lms/android/app/build/outputs/apk/debug/app-debug.apk \
+             lib/artifacts/lms/public/downloads/edupro.apk
+          ls -lh lib/artifacts/lms/public/downloads/edupro.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edupro-apk
+          path: lib/artifacts/lms/public/downloads/edupro.apk
+          if-no-files-found: error
+
+      - name: APK'ni repo'ga commit qilish
+        if: ${{ inputs.publish }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f lib/artifacts/lms/public/downloads/edupro.apk
+          git commit -m "Android APK (CI build) [skip ci]" || echo "O'zgarish yo'q"
+          git push || echo "Push qilinmadi (ruxsat yo'q)"

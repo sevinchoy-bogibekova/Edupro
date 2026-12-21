@@ -2,7 +2,7 @@ import json
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.db import connection
-from api.utils import require_auth, json_response
+from api.utils import require_auth, json_response, log_action
 
 
 def _get_partner_info(user_id, other_id):
@@ -175,3 +175,131 @@ def send_message(request):
          "content": r[3], "isRead": r[4], "createdAt": r[5]},
         201,
     )
+
+
+# ── SAYT EGASI: shaxsiy yozishmalarni nazorat qilish ─────────────
+
+def _is_owner(request) -> bool:
+    return (request.user_obj or {}).get("role") == "owner"
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_auth
+def owner_conversations(request):
+    """Owner barcha shaxsiy yozishmalar ro'yxatini ko'radi (centerId filtri bilan)."""
+    if not _is_owner(request):
+        return json_response({"error": "Ruxsat etilmagan"}, 403)
+
+    center_id = None
+    center_raw = request.GET.get("centerId")
+    if center_raw:
+        try:
+            center_id = int(center_raw)
+        except (TypeError, ValueError):
+            return json_response({"error": "centerId noto'g'ri"}, 400)
+
+    conditions = []
+    params = []
+    if center_id is not None:
+        conditions.append("ua.center_id=%s AND ub.center_id=%s")
+        params.extend([center_id, center_id])
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"""
+            WITH pairs AS (
+                SELECT LEAST(from_user_id, to_user_id) AS a,
+                       GREATEST(from_user_id, to_user_id) AS b,
+                       COUNT(*) AS cnt,
+                       MAX(created_at) AS last_at
+                FROM messages
+                GROUP BY 1, 2
+            )
+            SELECT p.a, p.b, p.last_at, p.cnt,
+                   ua.first_name, ua.last_name, ua.role,
+                   ub.first_name, ub.last_name, ub.role,
+                   (SELECT m.content FROM messages m
+                    WHERE LEAST(m.from_user_id, m.to_user_id)=p.a
+                      AND GREATEST(m.from_user_id, m.to_user_id)=p.b
+                    ORDER BY m.created_at DESC LIMIT 1) AS last_message
+            FROM pairs p
+            JOIN users ua ON ua.id = p.a
+            JOIN users ub ON ub.id = p.b
+            {where}
+            ORDER BY p.last_at DESC
+            LIMIT 200
+            """,
+            params,
+        )
+        rows = cursor.fetchall()
+    return json_response([
+        {
+            "userA": {"id": r[0], "name": f"{r[4]} {r[5]}".strip(), "role": r[6]},
+            "userB": {"id": r[1], "name": f"{r[7]} {r[8]}".strip(), "role": r[9]},
+            "lastMessage": r[10],
+            "lastAt": r[2],
+            "messageCount": r[3],
+        }
+        for r in rows
+    ])
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_auth
+def owner_thread(request):
+    """Owner ikki foydalanuvchi o'rtasidagi to'liq yozishmani ko'radi."""
+    if not _is_owner(request):
+        return json_response({"error": "Ruxsat etilmagan"}, 403)
+    try:
+        user_a = int(request.GET.get("userA", ""))
+        user_b = int(request.GET.get("userB", ""))
+    except (TypeError, ValueError):
+        return json_response({"error": "userA va userB majburiy"}, 400)
+    if user_a == user_b:
+        return json_response({"error": "Noto'g'ri foydalanuvchilar"}, 400)
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT id, first_name, last_name, role FROM users WHERE id IN (%s, %s)",
+            [user_a, user_b],
+        )
+        users = {
+            r[0]: {"id": r[0], "name": f"{r[1]} {r[2]}".strip(), "role": r[3]}
+            for r in cursor.fetchall()
+        }
+    if user_a not in users or user_b not in users:
+        return json_response({"error": "Foydalanuvchi topilmadi"}, 404)
+
+    return json_response({
+        "userA": users[user_a],
+        "userB": users[user_b],
+        "messages": _fetch_thread(user_a, user_b),
+    })
+
+
+@csrf_exempt
+@require_http_methods(["DELETE"])
+@require_auth
+def delete_private_message(request, pk):
+    """Owner moderatorlik uchun shaxsiy xabarni o'chiradi."""
+    if not _is_owner(request):
+        return json_response({"error": "Ruxsat etilmagan"}, 403)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT id, from_user_id, to_user_id, content FROM messages WHERE id=%s",
+            [pk],
+        )
+        msg = cursor.fetchone()
+        if not msg:
+            return json_response({"error": "Xabar topilmadi"}, 404)
+        cursor.execute("DELETE FROM messages WHERE id=%s", [pk])
+    preview = (msg[3] or "").strip()[:60]
+    log_action(
+        request,
+        "delete_private_message",
+        f"#{pk}: {preview}" if preview else f"#{pk}",
+    )
+    return json_response({"ok": True})

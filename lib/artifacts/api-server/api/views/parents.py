@@ -5,18 +5,33 @@ from django.views.decorators.http import require_http_methods
 from django.db import connection, transaction
 from django.db.utils import IntegrityError
 from django.http import HttpResponse
-from api.utils import require_auth, require_role, log_action, fetchall_dict, hash_password, json_response
- 
- 
-def parent_view(pk):
+from api.utils import (
+    require_auth, require_role, log_action, fetchall_dict, hash_password,
+    json_response, center_scope,
+)
+
+
+PARENT_SCOPE = (
+    "(u.center_id=%s OR EXISTS (SELECT 1 FROM students s "
+    "LEFT JOIN groups g ON g.id=s.group_id "
+    "WHERE s.parent_id=p.id AND COALESCE(s.center_id, g.center_id)=%s))"
+)
+
+
+def parent_view(pk, scope=None):
+    where = "p.id=%s"
+    params = [pk]
+    if scope is not None:
+        where += " AND " + PARENT_SCOPE
+        params.extend([scope, scope])
     with connection.cursor() as cursor:
         cursor.execute(
             """SELECT p.id, p.user_id, u.first_name, u.last_name, u.phone, u.username,
                       (SELECT COUNT(*) FROM students s WHERE s.parent_id=p.id) as student_count
                FROM parents p
                INNER JOIN users u ON u.id=p.user_id
-               WHERE p.id=%s""",
-            [pk],
+               WHERE """ + where,
+            params,
         )
         row = cursor.fetchone()
     if not row:
@@ -31,13 +46,18 @@ def parent_view(pk):
 @require_http_methods(["GET"])
 @require_auth
 def list_parents(request):
+    scope = center_scope(request)
+    where = f" WHERE {PARENT_SCOPE}" if scope is not None else ""
+    params = [scope, scope] if scope is not None else []
     with connection.cursor() as cursor:
         cursor.execute(
             """SELECT p.id, p.user_id, u.first_name, u.last_name, u.phone, u.username,
                       (SELECT COUNT(*) FROM students s WHERE s.parent_id=p.id) as student_count
                FROM parents p
                INNER JOIN users u ON u.id=p.user_id
-               ORDER BY u.last_name"""
+               """ + where + """
+               ORDER BY u.last_name""",
+            params,
         )
         rows = fetchall_dict(cursor)
     result = [
@@ -56,7 +76,7 @@ def list_parents(request):
 @require_http_methods(["GET"])
 @require_auth
 def get_parent(request, pk):
-    data = parent_view(pk)
+    data = parent_view(pk, center_scope(request))
     if not data:
         return json_response({"error": "Parent not found"}, 404)
     return json_response(data)
@@ -77,13 +97,24 @@ def create_parent(request):
             return json_response({"error": f"{f} majburiy"}, 400)
  
     pw_hash = hash_password(body["password"])
+    center_id = center_scope(request)
+    username = str(body["username"]).strip().lower()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT 1 FROM users WHERE LOWER(username)=LOWER(%s)", [username]
+        )
+        if cursor.fetchone():
+            return json_response({"error": "Bu login band, boshqasini tanlang"}, 409)
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """INSERT INTO users (username, password_hash, role, first_name, last_name, phone)
-                       VALUES (%s,%s,'parent',%s,%s,%s) RETURNING id""",
-                    [body["username"], pw_hash, body["firstName"], body["lastName"], body.get("phone")],
+                    """INSERT INTO users
+                           (username, password_hash, role, first_name, last_name,
+                            phone, center_id)
+                       VALUES (%s,%s,'parent',%s,%s,%s,%s) RETURNING id""",
+                    [username, pw_hash, body["firstName"], body["lastName"],
+                     body.get("phone"), center_id],
                 )
                 user_id = cursor.fetchone()[0]
                 cursor.execute("INSERT INTO parents (user_id) VALUES (%s) RETURNING id", [user_id])
@@ -107,13 +138,21 @@ def update_parent(request, pk):
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
  
+    scope = center_scope(request)
+    where = "p.id=%s" + (f" AND {PARENT_SCOPE}" if scope is not None else "")
+    params = [pk] + ([scope, scope] if scope is not None else [])
     with connection.cursor() as cursor:
-        cursor.execute("SELECT user_id FROM parents WHERE id=%s", [pk])
+        cursor.execute(
+            """SELECT p.user_id, u.first_name, u.last_name FROM parents p
+               JOIN users u ON u.id=p.user_id
+               WHERE """ + where,
+            params,
+        )
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Parent not found"}, 404)
-    user_id = row[0]
- 
+    user_id, first_name, last_name = row
+
     fields = {}
     if "firstName" in body: fields["first_name"] = body["firstName"]
     if "lastName" in body: fields["last_name"] = body["lastName"]
@@ -125,7 +164,7 @@ def update_parent(request, pk):
             cursor.execute(f"UPDATE users SET {set_clause} WHERE id=%s",
                            list(fields.values()) + [user_id])
  
-    log_action(request, "update_parent", str(pk))
+    log_action(request, "update_parent", f"{first_name} {last_name} tahrirlandi")
     return json_response(parent_view(pk))
  
  
@@ -134,12 +173,20 @@ def update_parent(request, pk):
 @require_auth
 @require_role("admin")
 def delete_parent(request, pk):
+    scope = center_scope(request)
+    where = "p.id=%s" + (f" AND {PARENT_SCOPE}" if scope is not None else "")
+    params = [pk] + ([scope, scope] if scope is not None else [])
     with connection.cursor() as cursor:
-        cursor.execute("SELECT user_id FROM parents WHERE id=%s", [pk])
+        cursor.execute(
+            """SELECT p.user_id, u.first_name, u.last_name FROM parents p
+               JOIN users u ON u.id=p.user_id
+               WHERE """ + where,
+            params,
+        )
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Parent not found"}, 404)
-    user_id = row[0]
+    user_id, first_name, last_name = row
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
@@ -153,6 +200,6 @@ def delete_parent(request, pk):
             {"error": "Bu ota-onani o'chirib bo'lmadi — kutilmagan bog'liqlik topildi."},
             400,
         )
-    log_action(request, "delete_parent", str(pk))
+    log_action(request, "delete_parent", f"{first_name} {last_name} o'chirildi")
     return HttpResponse(status=204)
  

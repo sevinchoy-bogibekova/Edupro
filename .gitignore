@@ -57,3 +57,21 @@ Thumbs.db
 .cache/
 .local/
 .local_db/
+
+# Android / Capacitor
+lib/artifacts/lms/android/
+
+# Lokal APK yig'ish asboblari (JDK, Android SDK) — repo'ga kirmaydi
+.tools/
+lib/artifacts/lms/.gradle/
+*.keystore
+*.jks
+keystore.properties
+
+
+# Loyiha ildizidagi vaqtinchalik APK nusxalari
+/*.apk
+
+# maxfiy fayllar va zaxira nusxalar
+.env
+backups/

@@ -45,7 +45,7 @@ function TestResultsCard() {
     return (
       <TableRow>
         <TableCell className="font-medium">{test.title}</TableCell>
-        <TableCell><Badge variant="secondary">{test.groupName}</Badge></TableCell>
+        <TableCell><Badge variant="secondary">{test.groupName || "Barcha guruhlar"}</Badge></TableCell>
         <TableCell className="text-muted-foreground text-sm">{test.subjectName}</TableCell>
         <TableCell className="text-sm">{submissions.length} ta</TableCell>
         <TableCell>
@@ -182,7 +182,7 @@ export default function TeacherGradesPage() {
                     <FormMessage />
                   </FormItem>
                 )} />
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField control={form.control} name="subjectId" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Fan</FormLabel>

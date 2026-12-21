@@ -1407,7 +1407,7 @@ components:
 
     Role:
       type: string
-      enum: [admin, teacher, student, parent, receptionist]
+      enum: [owner, admin, teacher, student, parent, receptionist]
 
     User:
       type: object
@@ -1809,14 +1809,19 @@ components:
             type: string
     TestView:
       type: object
-      required: [id, groupId, title, questionCount, createdAt]
+      required: [id, title, questionCount, createdAt]
       properties:
         id: { type: integer }
-        groupId: { type: integer }
+        groupId: { type: ["integer", "null"] }
         groupName: { type: ["string", "null"] }
+        scope: { type: string, enum: [all, group] }
         subjectId: { type: ["integer", "null"] }
         subjectName: { type: ["string", "null"] }
-        teacherId: { type: integer }
+        teacherId: { type: ["integer", "null"] }
+        teacherName: { type: ["string", "null"] }
+        createdById: { type: ["integer", "null"] }
+        createdByName: { type: ["string", "null"] }
+        authorName: { type: ["string", "null"] }
         title: { type: string }
         questionCount: { type: integer }
         createdAt: { type: string }
@@ -1824,12 +1829,12 @@ components:
           $ref: "#/components/schemas/TestSubmissionView"
     TestDetail:
       type: object
-      required: [id, groupId, title, questions, createdAt]
+      required: [id, title, questions, createdAt]
       properties:
         id: { type: integer }
-        groupId: { type: integer }
+        groupId: { type: ["integer", "null"] }
         subjectId: { type: ["integer", "null"] }
-        teacherId: { type: integer }
+        teacherId: { type: ["integer", "null"] }
         title: { type: string }
         createdAt: { type: string }
         questions:
@@ -1848,11 +1853,11 @@ components:
             $ref: "#/components/schemas/TestQuestionView"
     TestInput:
       type: object
-      required: [groupId, teacherId, title, questions]
+      required: [title, questions]
       properties:
-        groupId: { type: integer }
-        subjectId: { type: integer }
-        teacherId: { type: integer }
+        groupId: { type: ["integer", "null"] }
+        subjectId: { type: ["integer", "null"] }
+        teacherId: { type: ["integer", "null"] }
         title: { type: string, minLength: 1 }
         questions:
           type: array

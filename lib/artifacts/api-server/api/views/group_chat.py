@@ -3,7 +3,44 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.db import connection
 from django.http import HttpResponse
-from api.utils import require_auth, require_role, json_response
+from api.utils import require_auth, require_role, json_response, center_scope, log_action
+
+
+def _is_admin_role(user) -> bool:
+    """Sayt egasi ham administrator huquqlariga ega."""
+    return (user or {}).get("role") in ("admin", "owner")
+
+
+def _chat_center_row(chat_id):
+    """(chat_id, center_id) yoki None (chat topilmadi)."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """SELECT gc.id, g.center_id
+               FROM group_chats gc
+               LEFT JOIN groups g ON g.id = gc.group_id
+               WHERE gc.id=%s""",
+            [chat_id],
+        )
+        row = cursor.fetchone()
+    return row
+
+
+def _chat_access(request, chat_id):
+    """Admin/owner uchun chat ruxsati.
+
+    Qaytaradi: None — chat yo'q, False — ruxsat yo'q, aks holda (id, center_id).
+    Admin faqat o'z markazining chatlarini boshqaradi; owner — hammasini.
+    """
+    row = _chat_center_row(chat_id)
+    if row is None:
+        return None
+    user = request.user_obj or {}
+    if user.get("role") == "owner":
+        return row
+    scope = center_scope(request)
+    if scope is not None and row[1] != scope:
+        return False
+    return row
 
 
 # ── HELPER ──────────────────────────────────────────────────────
@@ -84,12 +121,34 @@ def list_group_chats(request):
     user_id = user["id"]
     role = user["role"]
 
-    if role == "admin":
-        # Admin sees all chats
+    if role in ("admin", "owner"):
+        # Owner barcha markazlar chatlarini, admin faqat o'z markazini ko'radi.
+        conditions = []
+        params = []
+        if role == "owner":
+            center_raw = request.GET.get("centerId")
+            if center_raw:
+                try:
+                    params.append(int(center_raw))
+                    conditions.append("g.center_id=%s")
+                except (TypeError, ValueError):
+                    pass
+        else:
+            scope = center_scope(request)
+            if scope is not None:
+                conditions.append("g.center_id=%s")
+                params.append(scope)
+        where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
         with connection.cursor() as cursor:
             cursor.execute(
-                """SELECT gc.id, gc.name, gc.group_id, g.name as group_name, gc.zoom_url, gc.created_at
-                   FROM group_chats gc JOIN groups g ON g.id=gc.group_id ORDER BY gc.created_at""",
+                f"""SELECT gc.id, gc.name, gc.group_id, g.name as group_name, gc.zoom_url, gc.created_at,
+                           g.center_id, c.name as center_name
+                    FROM group_chats gc
+                    JOIN groups g ON g.id=gc.group_id
+                    LEFT JOIN centers c ON c.id=g.center_id
+                    {where}
+                    ORDER BY gc.created_at""",
+                params,
             )
             chats = cursor.fetchall()
     elif role == "teacher":
@@ -146,12 +205,16 @@ def list_group_chats(request):
                 [c[0]],
             )
             lm = cursor.fetchone()
-        result.append({
+        entry = {
             "id": c[0], "name": c[1], "groupId": c[2], "groupName": c[3],
             "zoomUrl": c[4], "memberCount": member_count,
             "lastMessage": lm[0] or ("📎 Media" if lm and lm[1] else None) if lm else None,
             "lastMessageAt": lm[3] if lm else None,
-        })
+        }
+        if len(c) > 6:
+            entry["centerId"] = c[6]
+            entry["centerName"] = c[7]
+        result.append(entry)
     return json_response(result)
 
 
@@ -166,7 +229,13 @@ def get_group_chat(request, chat_id):
     role = user["role"]
 
     # Check access
-    if role != "admin":
+    if _is_admin_role(user):
+        access = _chat_access(request, chat_id)
+        if access is None:
+            return json_response({"error": "Chat topilmadi"}, 404)
+        if access is False:
+            return json_response({"error": "Ruxsat yo'q"}, 403)
+    else:
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT id FROM chat_members WHERE chat_id=%s AND user_id=%s",
@@ -237,7 +306,13 @@ def send_group_message(request, chat_id):
     user_id = user["id"]
     role = user["role"]
 
-    if role != "admin":
+    if _is_admin_role(user):
+        access = _chat_access(request, chat_id)
+        if access is None:
+            return json_response({"error": "Chat topilmadi"}, 404)
+        if access is False:
+            return json_response({"error": "Ruxsat yo'q"}, 403)
+    else:
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT id FROM chat_members WHERE chat_id=%s AND user_id=%s",
@@ -290,9 +365,33 @@ def send_group_message(request, chat_id):
 @require_role("admin")
 def delete_group_message(request, msg_id):
     with connection.cursor() as cursor:
-        cursor.execute("DELETE FROM chat_messages WHERE id=%s RETURNING id", [msg_id])
-        if not cursor.fetchone():
-            return json_response({"error": "Xabar topilmadi"}, 404)
+        cursor.execute(
+            """SELECT m.id, m.content, g.center_id
+               FROM chat_messages m
+               JOIN group_chats gc ON gc.id = m.chat_id
+               LEFT JOIN groups g ON g.id = gc.group_id
+               WHERE m.id=%s""",
+            [msg_id],
+        )
+        msg = cursor.fetchone()
+    if not msg:
+        return json_response({"error": "Xabar topilmadi"}, 404)
+
+    user = request.user_obj or {}
+    if user.get("role") != "owner":
+        scope = center_scope(request)
+        if scope is not None and msg[2] != scope:
+            return json_response({"error": "Ruxsat yo'q"}, 403)
+
+    with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM chat_messages WHERE id=%s", [msg_id])
+
+    preview = (msg[1] or "").strip()[:60]
+    log_action(
+        request,
+        "delete_chat_message",
+        f"#{msg_id}: {preview}" if preview else f"#{msg_id} (media)",
+    )
     return HttpResponse(status=204)
 
 
@@ -303,6 +402,15 @@ def delete_group_message(request, msg_id):
 @require_auth
 @require_role("admin")
 def update_group_chat(request, chat_id):
+    user = request.user_obj or {}
+    if user.get("role") != "owner":
+        row = _chat_center_row(chat_id)
+        if row is None:
+            return json_response({"error": "Chat topilmadi"}, 404)
+        scope = center_scope(request)
+        if scope is not None and row[1] != scope:
+            return json_response({"error": "Ruxsat yo'q"}, 403)
+
     try:
         body = json.loads(request.body)
     except Exception:
@@ -322,4 +430,5 @@ def update_group_chat(request, chat_id):
         r = cursor.fetchone()
     if not r:
         return json_response({"error": "Chat topilmadi"}, 404)
+    log_action(request, "update_group_chat", r[1])
     return json_response({"id": r[0], "name": r[1], "groupId": r[2], "zoomUrl": r[3]})

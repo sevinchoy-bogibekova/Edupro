@@ -1,13 +1,37 @@
 
 import json
+import re
 import secrets
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.db import connection, transaction
 from django.db.utils import IntegrityError
 from django.http import HttpResponse
-from api.utils import require_auth, require_role, log_action, fetchall_dict, hash_password, json_response
+from api.utils import (
+    require_auth, require_role, log_action, describe_fields, fetchall_dict,
+    hash_password, json_response, center_scope,
+)
 from api import spreadsheet
+
+
+CENTER_EXPR = "COALESCE(st.center_id, g.center_id)"
+
+
+def scoped_where(request, base_where="", params=None, allow_unassigned=False):
+    """Markaz administratori uchun WHERE shartini markaz bilan cheklaydi."""
+    conditions = []
+    params = list(params or [])
+    if base_where:
+        conditions.append(base_where)
+    center_id = center_scope(request)
+    if center_id is not None:
+        if allow_unassigned:
+            conditions.append(f"({CENTER_EXPR}=%s OR {CENTER_EXPR} IS NULL)")
+            params.extend([center_id, center_id])
+        else:
+            conditions.append(f"{CENTER_EXPR}=%s")
+            params.append(center_id)
+    return " AND ".join(conditions), params
 
 
 def student_base_query(where="", params=None):
@@ -70,25 +94,88 @@ def avg_grade(student_id):
     return round(sum(r[0] for r in rows) / len(rows), 1)
 
 
-def find_or_create_group(cursor, name, teacher_id=None, subject_id=None):
-    """Guruhni nomi bo'yicha topadi, bo'lmasa nofaol holatda yaratadi.
+def find_or_create_group(cursor, name, teacher_id=None, subject_id=None,
+                         center_id=None):
+    """Guruhni topadi, bo'lmasa nofaol holatda yaratadi.
 
-    `groups.name` uchun bazada unique cheklov bo'lmagani uchun avval
-    qidiramiz — shunda bir xil nomli guruhlar takrorlanmaydi.
+    Markaz berilgan bo'lsa, avval shu markaz (yoki markazsiz) guruhlar
+    orasidan qidiradi — boshqa markazning guruhiga qo'shilib ketmaydi.
     """
     name = (name or "").strip()
     if not name:
         return None
-    cursor.execute("SELECT id FROM groups WHERE LOWER(name)=LOWER(%s) ORDER BY id LIMIT 1", [name])
+    if center_id:
+        cursor.execute(
+            """SELECT id FROM groups
+               WHERE LOWER(name)=LOWER(%s)
+                 AND (center_id=%s OR center_id IS NULL)
+               ORDER BY center_id NULLS LAST, id LIMIT 1""",
+            [name, center_id],
+        )
+    else:
+        cursor.execute(
+            "SELECT id FROM groups WHERE LOWER(name)=LOWER(%s) ORDER BY id LIMIT 1",
+            [name],
+        )
     row = cursor.fetchone()
     if row:
-        return row[0]
+        group_id = row[0]
+        if center_id:
+            cursor.execute(
+                "UPDATE groups SET center_id=%s WHERE id=%s AND center_id IS NULL",
+                [center_id, group_id],
+            )
+        return group_id
     cursor.execute(
-        """INSERT INTO groups (name, teacher_id, subject_id, active)
-           VALUES (%s,%s,%s,FALSE) RETURNING id""",
-        [name, teacher_id, subject_id],
+        """INSERT INTO groups (name, teacher_id, subject_id, active, center_id)
+           VALUES (%s,%s,%s,FALSE,%s) RETURNING id""",
+        [name, teacher_id, subject_id, center_id],
     )
     return cursor.fetchone()[0]
+
+
+def _slug(value):
+    value = re.sub(r"[^a-z0-9]+", "_", (value or "").lower()).strip("_")
+    return value or "ota_ona"
+
+
+def find_or_create_parent(cursor, full_name, phone=None):
+    """Ota-ona ismini qabul qilib, akkaunt yaratadi (yoki mavjudini qaytaradi).
+
+    Qaytaradi: (parent_id, credentials|None)
+    `credentials` faqat yangi akkaunt yaratilganda to'ldiriladi —
+    admin panelda bir marta ko'rsatish uchun.
+    """
+    parts = [p for p in re.split(r"\s+", (full_name or "").strip()) if p]
+    if not parts:
+        return None, None
+
+    first_name = parts[0]
+    last_name = " ".join(parts[1:]) if len(parts) > 1 else "—"
+
+    cursor.execute(
+        """SELECT p.id FROM parents p JOIN users u ON u.id=p.user_id
+           WHERE LOWER(u.first_name)=LOWER(%s) AND LOWER(u.last_name)=LOWER(%s)
+           ORDER BY p.id LIMIT 1""",
+        [first_name, last_name],
+    )
+    row = cursor.fetchone()
+    if row:
+        return row[0], None
+
+    base = f"parent_{_slug(first_name)}_{_slug(last_name)}"
+    username = f"{base}_{secrets.token_hex(2)}"
+    password = secrets.token_urlsafe(6)
+
+    cursor.execute(
+        """INSERT INTO users (username, password_hash, role, first_name, last_name, phone)
+           VALUES (%s,%s,'parent',%s,%s,%s) RETURNING id""",
+        [username, hash_password(password), first_name, last_name, phone],
+    )
+    user_id = cursor.fetchone()[0]
+    cursor.execute("INSERT INTO parents (user_id) VALUES (%s) RETURNING id", [user_id])
+    parent_id = cursor.fetchone()[0]
+    return parent_id, {"username": username, "password": password}
 
 
 @csrf_exempt
@@ -104,7 +191,7 @@ def list_students(request):
         conditions.append("st.parent_id=%s")
         params.append(int(request.GET["parentId"]))
 
-    where = " AND ".join(conditions)
+    where, params = scoped_where(request, " AND ".join(conditions), params)
     rows = student_base_query(where, params)
     result = []
     for r in rows:
@@ -117,7 +204,8 @@ def list_students(request):
 @require_http_methods(["GET"])
 @require_auth
 def get_student(request, pk):
-    rows = student_base_query("st.id=%s", [pk])
+    where, params = scoped_where(request, "st.id=%s", [pk])
+    rows = student_base_query(where, params)
     if not rows:
         return json_response({"error": "Student not found"}, 404)
     r = rows[0]
@@ -153,24 +241,49 @@ def create_student(request):
         password = secrets.token_urlsafe(8)
 
     pw_hash = hash_password(password)
+    parent_credentials = None
+    center_id = center_scope(request) or (body.get("centerId") or None)
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
                 group_id = body.get("groupId")
                 if not group_id and body.get("groupName"):
-                    group_id = find_or_create_group(cursor, body["groupName"])
+                    group_id = find_or_create_group(
+                        cursor, body["groupName"], center_id=center_id
+                    )
+
+                parent_id = body.get("parentId") or None
+                parent_name = (body.get("parentName") or "").strip()
+                if not parent_id and parent_name:
+                    parent_id, parent_credentials = find_or_create_parent(
+                        cursor, parent_name, (body.get("parentPhone") or "").strip() or None
+                    )
+                if parent_id and center_id:
+                    cursor.execute(
+                        """UPDATE users SET center_id=%s
+                           WHERE center_id IS NULL AND id=(
+                               SELECT user_id FROM parents WHERE id=%s)""",
+                        [center_id, parent_id],
+                    )
+
                 cursor.execute(
-                    """INSERT INTO users (username, password_hash, role, first_name, last_name, phone)
-                       VALUES (%s,%s,'student',%s,%s,%s) RETURNING id""",
-                    [username, pw_hash, body["firstName"], body["lastName"], body.get("phone")],
+                    """INSERT INTO users
+                           (username, password_hash, role, first_name, last_name,
+                            phone, center_id)
+                       VALUES (%s,%s,'student',%s,%s,%s,%s) RETURNING id""",
+                    [username, pw_hash, body["firstName"], body["lastName"],
+                     body.get("phone"), center_id],
                 )
                 user_id = cursor.fetchone()[0]
                 cursor.execute(
-                    """INSERT INTO students (user_id, parent_id, group_id, birth_date, address)
-                       VALUES (%s,%s,%s,%s,%s) RETURNING id""",
-                    [user_id, body.get("parentId"), group_id,
+                    """INSERT INTO students (user_id, parent_id, group_id, birth_date, address, center_id)
+                       VALUES (%s,%s,%s,%s,%s,
+                               COALESCE(%s, (SELECT id FROM centers
+                                             ORDER BY is_active DESC, id LIMIT 1))) RETURNING id""",
+                    [user_id, parent_id, group_id,
                      (body.get("birthDate") or None),
-                     ((body.get("address") or "").strip() or None)],
+                     ((body.get("address") or "").strip() or None),
+                     center_id],
                 )
                 student_id = cursor.fetchone()[0]
     except IntegrityError:
@@ -180,11 +293,15 @@ def create_student(request):
 
     log_action(
         request, "create_student",
-        f"{body['firstName']} {body['lastName']} qo'shildi",
+        f"{body['firstName']} {body['lastName']} qo'shildi"
+        + (f" (ota-ona: {body['parentName'].strip()})" if body.get("parentName") else ""),
     )
     rows = student_base_query("st.id=%s", [student_id])
     pname = get_parent_name(rows[0]["parent_id"]) if rows else None
-    return json_response(row_to_view(rows[0], pname), 201)
+    view = row_to_view(rows[0], pname)
+    if parent_credentials:
+        view["parentCredentials"] = parent_credentials
+    return json_response(view, 201)
 
 
 @csrf_exempt
@@ -197,8 +314,13 @@ def update_student(request, pk):
     except Exception:
         return json_response({"error": "Invalid JSON"}, 400)
 
+    where, params = scoped_where(request, "st.id=%s", [pk])
     with connection.cursor() as cursor:
-        cursor.execute("SELECT user_id FROM students WHERE id=%s", [pk])
+        cursor.execute(
+            "SELECT st.user_id FROM students st "
+            "LEFT JOIN groups g ON g.id=st.group_id WHERE " + where,
+            params,
+        )
         row = cursor.fetchone()
     if not row:
         return json_response({"error": "Student not found"}, 404)
@@ -210,10 +332,33 @@ def update_student(request, pk):
     if "phone" in body: user_fields["phone"] = body["phone"]
 
     student_fields = {}
+    parent_credentials = None
+    parent_name = (body.get("parentName") or "").strip()
+    if not body.get("parentId") and parent_name:
+        with connection.cursor() as cursor:
+            new_parent_id, parent_credentials = find_or_create_parent(
+                cursor, parent_name, (body.get("parentPhone") or "").strip() or None
+            )
+        body["parentId"] = new_parent_id
+
+    scope = center_scope(request)
     if "parentId" in body: student_fields["parent_id"] = body["parentId"]
-    if "groupId" in body: student_fields["group_id"] = body["groupId"]
+    if "groupId" in body:
+        if body["groupId"] and scope is not None:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT 1 FROM groups WHERE id=%s AND (center_id=%s OR center_id IS NULL)",
+                    [body["groupId"], scope],
+                )
+                if not cursor.fetchone():
+                    return json_response({"error": "Bu guruh boshqa markazga tegishli"}, 403)
+        student_fields["group_id"] = body["groupId"]
     if "birthDate" in body: student_fields["birth_date"] = body["birthDate"] or None
     if "address" in body: student_fields["address"] = (body["address"] or "").strip() or None
+    if scope is not None:
+        student_fields["center_id"] = scope
+    elif "centerId" in body:
+        student_fields["center_id"] = body["centerId"] or None
 
     with connection.cursor() as cursor:
         if user_fields:
@@ -230,10 +375,13 @@ def update_student(request, pk):
     changed = list(set(list(user_fields) + list(student_fields)))
     log_action(
         request, "update_student",
-        f"{name} tahrirlandi" + (f" (maydonlar: {', '.join(changed)})" if changed else ""),
+        f"{name} tahrirlandi" + (f" (maydonlar: {describe_fields(changed)})" if changed else ""),
     )
     pname = get_parent_name(rows[0]["parent_id"]) if rows else None
-    return json_response(row_to_view(rows[0], pname))
+    view = row_to_view(rows[0], pname)
+    if parent_credentials:
+        view["parentCredentials"] = parent_credentials
+    return json_response(view)
 
 
 @csrf_exempt
@@ -241,11 +389,14 @@ def update_student(request, pk):
 @require_auth
 @require_role("admin", "receptionist")
 def delete_student(request, pk):
+    where, params = scoped_where(request, "st.id=%s", [pk])
     with connection.cursor() as cursor:
         cursor.execute(
             """SELECT st.user_id, u.first_name, u.last_name FROM students st
-               JOIN users u ON u.id=st.user_id WHERE st.id=%s""",
-            [pk],
+               JOIN users u ON u.id=st.user_id
+               LEFT JOIN groups g ON g.id=st.group_id
+               WHERE """ + where,
+            params,
         )
         row = cursor.fetchone()
     if not row:
@@ -276,7 +427,8 @@ def delete_student(request, pk):
 @require_auth
 @require_role("admin", "receptionist")
 def export_students(request):
-    rows = student_base_query()
+    where, params = scoped_where(request)
+    rows = student_base_query(where, params)
     data = [["ID", "Ism", "Familiya", "Telefon", "Guruh", "Ota-ona",
              "Tug'ilgan sana", "Manzil", "Login"]]
     for r in rows:
@@ -360,6 +512,13 @@ def import_students(request):
             return ""
         return str(row[idx] or "").strip()
 
+    center_id = center_scope(request)
+    if center_id is None:
+        try:
+            center_id = int(request.POST.get("centerId")) if request.POST.get("centerId") else None
+        except (TypeError, ValueError):
+            center_id = None
+
     created = 0
     errors = []
     for line_no, row in enumerate(table[start:], start=start + 1):
@@ -384,18 +543,26 @@ def import_students(request):
             with transaction.atomic():
                 with connection.cursor() as cursor:
                     group_name = cell(row, "group")
-                    group_id = find_or_create_group(cursor, group_name) if group_name else None
+                    group_id = (
+                        find_or_create_group(cursor, group_name, center_id=center_id)
+                        if group_name else None
+                    )
                     cursor.execute(
-                        """INSERT INTO users (username, password_hash, role, first_name, last_name, phone)
-                           VALUES (%s,%s,'student',%s,%s,%s) RETURNING id""",
-                        [username, hash_password(password), first, last, cell(row, "phone")],
+                        """INSERT INTO users
+                               (username, password_hash, role, first_name, last_name,
+                                phone, center_id)
+                           VALUES (%s,%s,'student',%s,%s,%s,%s) RETURNING id""",
+                        [username, hash_password(password), first, last,
+                         cell(row, "phone"), center_id],
                     )
                     user_id = cursor.fetchone()[0]
                     birth = spreadsheet.excel_date(cell(row, "birth")) or (cell(row, "birth") or None)
                     cursor.execute(
-                        """INSERT INTO students (user_id, group_id, birth_date, address)
-                           VALUES (%s,%s,%s,%s)""",
-                        [user_id, group_id, birth, cell(row, "address") or None],
+                        """INSERT INTO students
+                               (user_id, group_id, birth_date, address, center_id)
+                           VALUES (%s,%s,%s,%s,%s)""",
+                        [user_id, group_id, birth,
+                         cell(row, "address") or None, center_id],
                     )
             created += 1
         except IntegrityError:

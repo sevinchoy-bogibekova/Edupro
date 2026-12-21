@@ -18,7 +18,7 @@ import {
 } from "./ui/sidebar";
 import { 
   BookOpen, Users, UserSquare, Calendar, CreditCard, ClipboardList, 
-  LayoutDashboard, LogOut, Moon, Sun, Bell, Award, Newspaper, MessageSquare, BookMarked, CheckSquare, Shield, User, Trophy, CalendarDays, Monitor, ChevronDown, ChevronRight, History
+  LayoutDashboard, LogOut, Moon, Sun, Bell, Award, Newspaper, MessageSquare, BookMarked, CheckSquare, Shield, User, Trophy, CalendarDays, Monitor, ChevronDown, ChevronRight, History, Sparkles
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -28,8 +28,10 @@ import { useGetUnreadNotificationCount, useListNotifications, useMarkNotificatio
 import { ScrollArea } from "./ui/scroll-area";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { InstallAppHeaderButton } from "./install-app";
 
 const roleLabels: Record<string, string> = {
+  owner: "Sayt egasi",
   admin: "Administrator",
   teacher: "O'qituvchi",
   student: "O'quvchi",
@@ -38,6 +40,15 @@ const roleLabels: Record<string, string> = {
 };
 
 const roleNavigation = {
+  owner: [
+    { title: "Daromad paneli", href: "/owner", icon: LayoutDashboard },
+    { title: "Markazlar", href: "/owner/centers", icon: Monitor },
+    { title: "To'lovlar", href: "/owner/payments", icon: CreditCard },
+    { title: "AI sozlamalari", href: "/owner/ai-settings", icon: Sparkles },
+    { title: "Hisoblar", href: "/admin/users", icon: Shield },
+    { title: "Amallar tarixi", href: "/admin/audit", icon: History },
+    { title: "Profil", href: "/profile", icon: User },
+  ],
   admin: [
     { title: "Bosh sahifa", href: "/admin", icon: LayoutDashboard },
     { title: "O'quvchilar", href: "/admin/students", icon: Users },
@@ -185,7 +196,7 @@ function NotificationsMenu() {
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-80 p-0" align="end">
+      <PopoverContent className="w-[min(20rem,calc(100vw-2rem))] p-0" align="end">
         <div className="flex items-center justify-between p-4 border-b">
           <h4 className="font-semibold">Bildirishnomalar</h4>
         </div>
@@ -248,7 +259,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     <SidebarProvider>
       <div className="flex min-h-[100dvh] w-full bg-muted/20 app-bg-pattern">
         <Sidebar className="border-r bg-card">
-          <SidebarHeader className="p-4 border-b">
+          <SidebarHeader className="p-4 pt-[max(1rem,env(safe-area-inset-top))] border-b">
             <Link href={`/${user.role}`} className="flex items-center gap-2 px-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground font-serif font-bold text-xl">
                 E
@@ -327,7 +338,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </SidebarGroup>
             )}
           </SidebarContent>
-          <SidebarFooter className="p-4 border-t">
+          <SidebarFooter className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="w-full justify-start gap-2 px-2 h-auto py-2">
@@ -351,11 +362,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </SidebarFooter>
         </Sidebar>
         <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
-          <header className="h-14 flex items-center justify-between border-b bg-card/80 backdrop-blur-md px-4 md:px-6 sticky top-0 z-10 shrink-0">
+          <header className="min-h-14 flex items-center justify-between border-b bg-card/80 backdrop-blur-md px-3 md:px-6 pt-[env(safe-area-inset-top)] sticky top-0 z-10 shrink-0">
             <div className="flex items-center gap-4">
               <SidebarTrigger />
             </div>
             <div className="flex items-center gap-1">
+              <InstallAppHeaderButton />
               <Button
                 variant="ghost"
                 size="icon"
@@ -367,8 +379,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               <NotificationsMenu />
             </div>
           </header>
-          <div className="flex-1 overflow-auto p-4 md:p-6 lg:p-8">
-            <div className="max-w-6xl mx-auto h-full">
+          <div className="flex-1 overflow-auto p-4 md:p-6 lg:p-8 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="max-w-6xl mx-auto h-full min-w-0">
               {children}
             </div>
           </div>

@@ -122,7 +122,7 @@
   --chart-4: 340 70% 60%;
   --chart-5: 280 65% 55%;
 
-  --app-font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --app-font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --app-font-serif: 'Fraunces', ui-serif, Georgia, serif;
   --app-font-mono: 'Spline Sans Mono', ui-monospace, SFMono-Regular, monospace;
   --radius: 0.5rem; 
@@ -360,4 +360,119 @@
     linear-gradient(hsl(var(--primary) / 0.06) 1px, transparent 1px),
     linear-gradient(90deg, hsl(var(--primary) / 0.06) 1px, transparent 1px);
   background-size: 140px 140px;
+}
+
+/* ==========================================================================
+   MOBIL MOSLASHUV (responsive) — global poydevor
+   Bu blok faqat telefon/planshetga ta'sir qiladi; desktop ko'rinishi o'zgarmaydi.
+   ========================================================================== */
+
+/* Gorizontal overflow'ni to'sish. `clip` sticky elementlarni buzmaydi. */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Telefonda sahifa siljib ketmasligi va "bounce" bo'lmasligi uchun */
+body {
+  overscroll-behavior-y: none;
+}
+
+@layer utilities {
+  /* Xavfsiz zona (notch, gesture bar) uchun yordamchilar */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .pl-safe {
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+  .pr-safe {
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .bottom-safe {
+    bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .top-safe {
+    top: env(safe-area-inset-top, 0px);
+  }
+  .min-h-screen-safe {
+    min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Scrollbar'ni yashirish (gorizontal tabiiy siljish uchun) */
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Telefonda minimal bosish maydoni */
+  .touch-target {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+
+  /* Jadvalni gorizontal siljish uchun tayyorlash */
+  .scroll-x {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Uzun matnlarni (username, email) telefonda to'g'ri kesish */
+  .break-anywhere {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+}
+
+/* Telefonda input'ga bosilganda brauzer avtomatik zoom qilmasin (iOS) */
+@media (max-width: 639px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* Sahifa sarlavhalari telefonda ixchamroq (desktop o'lchami o'zgarmaydi) */
+  main h1 {
+    font-size: 1.5rem;
+    line-height: 1.9rem;
+  }
+
+  main h2 {
+    font-size: 1.25rem;
+    line-height: 1.7rem;
+  }
+}
+
+/* Hover faqat sichqoncha bor qurilmalarda ishlasin */
+@media (hover: none) {
+  .hover-elevate:hover:not(.no-default-hover-elevate)::after,
+  .hover-elevate-2:hover:not(.no-default-hover-elevate)::after {
+    background-color: transparent;
+  }
+}
+
+/* Telefonda animatsiyalarni yengillashtirish (batareya / silliqlik) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -192,7 +192,7 @@ export default function StudentAchievementsPage() {
               <p className="text-xs text-muted-foreground">Har kun dars o'tib, streak va bonus XP ol!</p>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="text-center p-4 rounded-xl bg-muted/50">
               <div className="text-3xl font-bold font-serif text-orange-500 flex items-center justify-center gap-1">
                 <Flame className="h-6 w-6" />{streak.current}

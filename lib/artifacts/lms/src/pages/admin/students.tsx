@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useListStudents, useCreateStudent, useUpdateStudent, useDeleteStudent, useListGroups, useListParents, getListStudentsQueryKey, getListGroupsQueryKey } from "@workspace/api-client-react";
+import { useListStudents, useCreateStudent, useUpdateStudent, useDeleteStudent, useListGroups, useListParents, getListStudentsQueryKey, getListGroupsQueryKey, getListParentsQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,9 +28,10 @@ const studentSchema = z.object({
   groupName: z.string().optional(),
   groupId: z.coerce.number().optional().transform(val => val === 0 ? undefined : val),
   parentId: z.coerce.number().optional().transform(val => val === 0 ? undefined : val),
+  parentName: z.string().optional(),
 });
 
-const EMPTY_FORM = { firstName: "", lastName: "", username: "", password: "", phone: "", address: "", birthDate: "", groupName: "" };
+const EMPTY_FORM = { firstName: "", lastName: "", username: "", password: "", phone: "", address: "", birthDate: "", groupName: "", parentName: "" };
 
 export default function AdminStudentsPage() {
   const { user } = useAuth();
@@ -66,17 +67,37 @@ export default function AdminStudentsPage() {
       }
     }
 
+    // Ota-ona tanlanmagan bo'lsa, ismi-familiyasi to'liq kiritilishi kerak
+    const typedParent = (values.parentName || "").trim();
+    if (!values.parentId && typedParent && typedParent.split(/\s+/).length < 2) {
+      form.setError("parentName", { message: "Ism va familiyani kiriting (masalan: Aziz Karimov)" });
+      return;
+    }
+
+    const showParentCredentials = (created: any) => {
+      const creds = created?.parentCredentials;
+      if (creds) {
+        toast({
+          title: "Ota-ona akkaunti yaratildi",
+          description: `Login: ${creds.username} · Parol: ${creds.password}. Bu ma'lumotni ota-onaga bering.`,
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: getListParentsQueryKey() });
+    };
+
     if (editingId) {
       // username/groupName faqat ko'rsatish uchun — yangilashda yuborilmaydi
-      const { password, username, groupName, ...updateData } = values;
+      const { password, username, groupName, parentName, ...updateData } = values;
       const payload = cleanPayload(updateData) as any;
       // Bo'sh tug'ilgan sana/manzil ham saqlanishi (tozalanishi) uchun null yuboramiz
       if (!values.birthDate) payload.birthDate = null;
       if (!values.address || !values.address.trim()) payload.address = null;
+      if (typedParent && !values.parentId) payload.parentName = typedParent;
       updateStudent.mutate({ id: editingId, data: payload }, {
-        onSuccess: () => {
+        onSuccess: (updated: any) => {
           queryClient.invalidateQueries({ queryKey: getListStudentsQueryKey() });
           queryClient.invalidateQueries({ queryKey: getListGroupsQueryKey() });
+          showParentCredentials(updated);
           toast({ title: "O'quvchi yangilandi" });
           setIsCreateOpen(false);
           setEditingId(null);
@@ -86,11 +107,14 @@ export default function AdminStudentsPage() {
         }
       });
     } else {
-      createStudent.mutate({ data: cleanPayload(values as any) as any }, {
-        onSuccess: () => {
+      const payload = cleanPayload(values as any) as any;
+      if (typedParent && !values.parentId) payload.parentName = typedParent;
+      createStudent.mutate({ data: payload }, {
+        onSuccess: (created: any) => {
           queryClient.invalidateQueries({ queryKey: getListStudentsQueryKey() });
           queryClient.invalidateQueries({ queryKey: getListGroupsQueryKey() });
           queryClient.invalidateQueries({ queryKey: ["receptionist-dashboard"] });
+          showParentCredentials(created);
           toast({ title: "O'quvchi qo'shildi" });
           setIsCreateOpen(false);
           form.reset(EMPTY_FORM);
@@ -113,7 +137,8 @@ export default function AdminStudentsPage() {
       birthDate: student.birthDate ? student.birthDate.substring(0, 10) : "",
       groupName: student.groupName || "",
       groupId: student.groupId,
-      parentId: student.parentId
+      parentId: student.parentId,
+      parentName: "",
     });
     setEditingId(student.id);
     setIsCreateOpen(true);
@@ -236,7 +261,7 @@ export default function AdminStudentsPage() {
               </DialogHeader>
               <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField control={form.control} name="firstName" render={({ field }) => (
                       <FormItem><FormLabel>Ismi</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                     )} />
@@ -246,7 +271,7 @@ export default function AdminStudentsPage() {
                   </div>
 
                   {!editingId && !isReceptionist && (
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <FormField control={form.control} name="username" render={({ field }) => (
                         <FormItem><FormLabel>Login</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                       )} />
@@ -256,7 +281,7 @@ export default function AdminStudentsPage() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField control={form.control} name="groupId" render={({ field }) => (
                       <FormItem>
                         <FormLabel>Guruh</FormLabel>
@@ -269,7 +294,7 @@ export default function AdminStudentsPage() {
                         <FormMessage />
                       </FormItem>
                     )} />
-                    {isReceptionist ? (
+                    {isReceptionist && (
                       <FormField control={form.control} name="groupName" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Yangi guruh nomi</FormLabel>
@@ -277,10 +302,15 @@ export default function AdminStudentsPage() {
                           <FormMessage />
                         </FormItem>
                       )} />
-                    ) : (
+                    )}
+                  </div>
+
+                  {/* Ota-ona: ro'yxatdan tanlash yoki ismini kiritib yangi akkaunt yaratish */}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {!isReceptionist && (
                       <FormField control={form.control} name="parentId" render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Ota-ona</FormLabel>
+                          <FormLabel>Ota-ona (ro'yxatdan)</FormLabel>
                           <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
                             <FormControl><SelectTrigger><SelectValue placeholder="Tanlang" /></SelectTrigger></FormControl>
                             <SelectContent>
@@ -291,9 +321,21 @@ export default function AdminStudentsPage() {
                         </FormItem>
                       )} />
                     )}
+                    <FormField control={form.control} name="parentName" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          Ota-ona ismi-familiyasi
+                          {!isReceptionist && <span className="text-xs font-normal text-muted-foreground"> (ro'yxatda bo'lmasa)</span>}
+                        </FormLabel>
+                        <FormControl>
+                          <Input {...field} placeholder="Masalan: Aziz Karimov" autoComplete="off" />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <FormField control={form.control} name="birthDate" render={({ field }) => (
                       <FormItem><FormLabel>Tug'ilgan sana <span className="text-xs font-normal text-muted-foreground">(ixtiyoriy)</span></FormLabel><FormControl><Input type="date" {...field} /></FormControl><FormMessage /></FormItem>
                     )} />
