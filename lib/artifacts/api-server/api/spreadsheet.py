@@ -236,11 +236,29 @@ def _read_docx(data: bytes) -> list[list[str]]:
     return _parse_question_lines("\n".join(p for p in paragraphs if p))
 
 
-def read_table(upload) -> list[list[str]]:
-    """Fayl yuklamasini (xlsx / csv / tsv / docx / txt / md) jadval qatorlariga aylantirish."""
-    name = (getattr(upload, "name", "") or "").lower()
-    data = upload.read()
+def _read_xls(data: bytes) -> list[list[str]]:
+    """Eski .xls (Excel 97-2003) faylini o'qish (xlrd mavjud bo'lsa)."""
+    try:
+        import xlrd
+    except ImportError:
+        return []
+    try:
+        book = xlrd.open_workbook(file_contents=data)
+        rows: list[list[str]] = []
+        for sheet in book.sheets():
+            for r in range(sheet.nrows):
+                rows.append([
+                    str(sheet.cell_value(r, c) if sheet.cell_value(r, c) != "" else "")
+                    for c in range(sheet.ncols)
+                ])
+        return rows
+    except Exception:
+        return []
 
+
+def read_table_bytes(name: str, data: bytes) -> list[list[str]]:
+    """Fayl baytlaridan jadval qatorlarini o'qish."""
+    name = (name or "").lower()
     if name.endswith(".docx"):
         try:
             return _read_docx(data)
@@ -252,11 +270,112 @@ def read_table(upload) -> list[list[str]]:
         except (zipfile.BadZipFile, ET.ParseError, KeyError):
             return []
     if name.endswith(".xls"):
-        # Eski binar .xls formatini o'qish uchun tashqi kutubxona kerak.
-        return []
+        return _read_xls(data)
     if name.endswith((".txt", ".md")):
         return _parse_question_lines(_decode(data))
     return _read_csv(_decode(data))
+
+
+def decode_text(data: bytes) -> str:
+    return _decode(data)
+
+
+def read_table(upload) -> list[list[str]]:
+    """Fayl yuklamasini (xlsx / csv / tsv / docx / txt / md) jadval qatorlariga aylantirish."""
+    name = (getattr(upload, "name", "") or "").lower()
+    data = upload.read()
+    return read_table_bytes(name, data)
+
+
+def table_to_text(rows: list[list]) -> str:
+    """Jadval qatorlarini AI o'qiy oladigan matnga aylantirish."""
+    lines = []
+    for row in rows or []:
+        cells = [re.sub(r"\s+", " ", str(c or "").strip()) for c in row]
+        if any(cells):
+            lines.append(" | ".join(cells))
+    return "\n".join(lines)
+
+
+def docx_text(data: bytes) -> str:
+    """Word hujjatidagi barcha matn va jadvallarni tartib bilan chiqarish."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        if "word/document.xml" not in archive.namelist():
+            return ""
+        root = ET.fromstring(archive.read("word/document.xml"))
+
+    lines: list[str] = []
+    body = root.find("w:body", WNS)
+    if body is not None:
+        for child in body:
+            if child.tag == f"{{{WORD_NS}}}p":
+                text = _docx_paragraph_text(child)
+                if text:
+                    lines.append(text)
+            elif child.tag == f"{{{WORD_NS}}}tbl":
+                for tr in child.findall("w:tr", WNS):
+                    cells = [
+                        _docx_paragraph_text(tc)
+                        for tc in tr.findall("w:tc", WNS)
+                    ]
+                    if any(cells):
+                        lines.append(" | ".join(cells))
+    if not lines:
+        lines = [
+            _docx_paragraph_text(p) for p in root.findall(".//w:p", WNS)
+        ]
+    return "\n".join(p for p in lines if p)
+
+
+_DOCX_IMAGE_MIME = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".bmp": "image/bmp",
+}
+
+
+def docx_media(data: bytes) -> list[tuple[str, bytes]]:
+    """Word hujjati ichidagi rasmlarni (mime, baytlar) ro'yxati sifatida qaytarish."""
+    images: list[tuple[str, bytes]] = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for name in archive.namelist():
+                if not name.startswith("word/media/"):
+                    continue
+                ext = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
+                mime = _DOCX_IMAGE_MIME.get(ext)
+                if not mime:
+                    continue
+                try:
+                    blob = archive.read(name)
+                except KeyError:
+                    continue
+                if blob:
+                    images.append((mime, blob))
+    except (zipfile.BadZipFile, ET.ParseError, KeyError):
+        return []
+    return images
+
+
+def legacy_doc_text(data: bytes) -> str:
+    """Eski .doc faylidan o'qiladigan matn bo'laklarini imkon qadar ajratish."""
+    best = ""
+    for encoding in ("utf-16-le", "cp1251", "utf-8"):
+        try:
+            decoded = data.decode(encoding, errors="ignore")
+        except LookupError:
+            continue
+        chunks = re.findall(
+            r"[0-9A-Za-zÀ-žА-яЁёʻʼ'’.,:;!?()\-–—\"ʻ ]{4,}",
+            decoded,
+        )
+        candidate = "\n".join(chunk.strip() for chunk in chunks if chunk.strip())
+        if len(candidate) > len(best):
+            best = candidate
+    return best
 
 
 def excel_date(value) -> str | None:

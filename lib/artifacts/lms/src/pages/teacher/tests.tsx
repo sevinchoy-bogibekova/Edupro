@@ -255,12 +255,21 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
     try {
       const fd = new FormData();
       fd.append("file", file);
+      const formTitle = form.getValues("title");
+      const formSubjectId = form.getValues("subjectId");
+      if (formTitle?.trim()) fd.append("title", formTitle.trim());
+      if (formSubjectId) fd.append("subjectId", String(formSubjectId));
       const r = await fetch("/api/tests/import-questions", { method: "POST", credentials: "include", body: fd });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data?.error || "Faylni o'qib bo'lmadi");
       if (data.questions?.length) {
         replace(data.questions);
-        toast({ title: `✅ ${data.questions.length} ta savol fayldan yuklandi` });
+        const desc = data.warnings?.length
+          ? data.warnings[0]
+          : data.source === "ai"
+            ? "AI savollarni o'qidi va to'g'ri javoblarni aniqladi."
+            : undefined;
+        toast({ title: `✅ ${data.questions.length} ta savol fayldan yuklandi`, description: desc });
       }
     } catch (err: any) {
       toast({ title: "Xatolik", description: err?.message || "Import xatoligi", variant: "destructive" });
@@ -323,26 +332,30 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-3 py-2">
                   <Upload className="h-4 w-4 text-primary" />
-                  <span className="text-sm text-muted-foreground">Excel, CSV, Word (.docx) yoki matn fayldan savollarni yuklash</span>
+                  <span className="text-sm text-muted-foreground">Rasm, PDF, Excel, Word, CSV, JSON yoki matn — AI to'g'ri javoblarni belgilaydi</span>
                   <label className="ml-auto">
                     <input
                       type="file"
-                      accept=".xlsx,.csv,.tsv,.docx,.txt,.md"
+                      accept="image/*,.pdf,.xlsx,.xls,.csv,.tsv,.docx,.doc,.txt,.md,.json"
                       className="hidden"
+                      disabled={importing}
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) importFile(file);
                         e.currentTarget.value = "";
                       }}
                     />
-                    <span className="inline-flex items-center rounded-md border px-3 py-1.5 text-sm cursor-pointer hover:bg-muted">
+                    <span className={`inline-flex items-center rounded-md border px-3 py-1.5 text-sm ${importing ? "cursor-wait opacity-70" : "cursor-pointer hover:bg-muted"}`}>
                       {importing ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1" />}
-                      Fayl tanlash
+                      {importing ? "AI o'qimoqda..." : "Fayl tanlash"}
                     </span>
                   </label>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Jadval formati: <b>Savol | A | B | C | D | To'g'ri javob (A/B/C/D)</b>. Word (.docx) va matn (.txt) fayllarida: savol raqam bilan, variantlar A) B) C) D) ko'rinishida yoziladi, oxirida «To'g'ri javob: A» qatori bo'lishi mumkin.
+                  Istalgan formatni yuklash mumkin: <b>rasm (.png, .jpg)</b>, <b>PDF</b>, <b>Excel (.xlsx, .xls)</b>,{" "}
+                  <b>Word (.docx)</b>, <b>CSV</b>, <b>JSON</b> yoki matn. AI savollar va variantlarni ajratib oladi hamda
+                  har bir savolning <b>to'g'ri javobini avtomatik topib belgilaydi</b> (faylda javob ko'rsatilgan bo'lsa, o'shanga tayanadi).
+                  Sarlavha qatori bo'lsa avtomatik o'tkaziladi.
                 </p>
                 <div className="flex items-center justify-between">
                   <h3 className="font-semibold">Savollar</h3>

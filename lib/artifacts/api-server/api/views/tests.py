@@ -2,6 +2,8 @@
 
 
 import json
+import os
+import re
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.db import connection
@@ -308,25 +310,37 @@ def delete_test(request, pk):
     return HttpResponse(status=204)
 
 
-# ─── Excel / CSV orqali savollarni yuklash ──────────────────────────────
+# ─── Rasm / PDF / Excel / Word / CSV / JSON orqali savollarni yuklash ───
 
 CORRECT_LETTERS = {"A": 0, "B": 1, "C": 2, "D": 3}
+IMAGE_MIME_BY_EXT = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp",
+    ".heic": "image/heic", ".heif": "image/heif",
+}
+MAX_VISUAL_BYTES = 12 * 1024 * 1024
+MAX_IMPORT_BYTES = 30 * 1024 * 1024
 
 
-def _parse_correct(value, options):
+def _match_correct(value, options):
     text = str(value or "").strip()
     if not text:
-        return 0
-    upper = text.upper()
-    if upper in CORRECT_LETTERS:
-        return CORRECT_LETTERS[upper]
+        return None
+    cleaned = text.upper().strip("()[] .")
+    if cleaned in CORRECT_LETTERS:
+        return CORRECT_LETTERS[cleaned]
     if text in ("1", "2", "3", "4"):
         return int(text) - 1
     lowered = text.lower()
     for i, option in enumerate(options):
         if option and option.lower() == lowered:
             return i
-    return 0
+    return None
+
+
+def _parse_correct(value, options):
+    matched = _match_correct(value, options)
+    return matched if matched is not None else 0
 
 
 def _row_is_header(row):
@@ -336,41 +350,123 @@ def _row_is_header(row):
     )
 
 
-@csrf_exempt
-@require_http_methods(["POST"])
-@require_auth
-@require_role("admin", "teacher")
-def import_test_questions(request):
-    """Excel/CSV/Word fayldan test savollarini o'qib qaytaradi (saqlamaydi).
+def _detect_file_type(name, content_type, data):
+    ext = os.path.splitext((name or "").lower())[1]
+    head = data[:16] if data else b""
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", ext or ".png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg", ext or ".jpg"
+    if head.startswith(b"GIF8"):
+        return "image/gif", ext or ".gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp", ext or ".webp"
+    if head.startswith(b"BM") and ext in (".bmp", ""):
+        return "image/bmp", ext or ".bmp"
+    if head.startswith(b"%PDF"):
+        return "application/pdf", ext or ".pdf"
+    if ext in IMAGE_MIME_BY_EXT:
+        return IMAGE_MIME_BY_EXT[ext], ext
+    ct = (content_type or "").split(";")[0].strip().lower()
+    if ct.startswith("image/"):
+        return ct, ext
+    if ct == "application/pdf":
+        return "application/pdf", ext or ".pdf"
+    if ext == ".pdf":
+        return "application/pdf", ".pdf"
+    return ct, ext
 
-    Qo'llab-quvvatlanadigan formatlar: .xlsx, .csv, .tsv, .docx (Word),
-    .txt, .md.
-    Jadval formati: Savol | A | B | C | D | To'g'ri javob.
-    Word/matn faylida: har bir savol raqam bilan boshlanadi, variantlar
-    A) B) C) D) ko'rinishida, oxirida "To'g'ri javob: A" qatori bo'ladi.
-    Sarlavha qatori bo'lsa avtomatik o'tkazib yuboriladi.
-    """
-    upload = request.FILES.get("file")
-    if not upload:
-        return json_response({"error": "Fayl yuklanmadi"}, 400)
 
+def _ai_failure_message(last_error):
+    status = (last_error or {}).get("status")
+    if status in ("no_key", "invalid_key", 401, 403):
+        return (
+            "AI kaliti sozlanmagan yoki noto'g'ri. Sayt egasi «AI sozlamalari» "
+            "bo'limida Gemini kalitini tekshirsin."
+        )
+    if status in (400, 404, "empty_response", "exception", 429, 500, 502, 503):
+        return (
+            "AI xizmati vaqtincha javob bermadi (limit yoki ulanish muammosi). "
+            "Birozdan so'ng qayta urinib ko'ring."
+        )
+    if status == "no_questions":
+        return "Faylda test savollari topilmadi. Savol va variantlar aniq ko'rinadigan bo'lsin."
+    return "Faylni AI orqali o'qib bo'lmadi. Qayta urinib ko'ring."
+
+
+def _json_fallback_questions(data):
     try:
-        table = spreadsheet.read_table(upload)
-    except Exception as e:
-        return json_response({"error": f"Faylni o'qishda xatolik: {str(e)}"}, 400)
+        raw = json.loads(spreadsheet.decode_text(data))
+    except Exception:
+        return []
+    if isinstance(raw, dict):
+        for key in ("questions", "savollar", "tests", "items", "data"):
+            value = raw.get(key)
+            if isinstance(value, list):
+                raw = value
+                break
+    if not isinstance(raw, list):
+        return []
+    items = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        question = (
+            item.get("question") or item.get("savol")
+            or item.get("text") or item.get("title") or ""
+        )
+        options = (
+            item.get("options") or item.get("variantlar")
+            or item.get("choices") or item.get("variants")
+        )
+        if options is None:
+            options = [
+                item.get(k) for k in ("A", "B", "C", "D") if item.get(k) is not None
+            ]
+        if not question or not isinstance(options, list):
+            continue
+        options = [str(o or "").strip() for o in options]
+        nonempty = [o for o in options if o]
+        if len(nonempty) < 2:
+            continue
+        matched = None
+        if "correctIndex" in item:
+            try:
+                value = int(item.get("correctIndex"))
+                if 0 <= value < len(options):
+                    matched = value
+            except (TypeError, ValueError):
+                pass
+        if matched is None:
+            for key in (
+                "correct", "answer", "correctAnswer", "togriJavob",
+                "to'g'ri javob", "javob",
+            ):
+                if item.get(key) is not None:
+                    matched = _match_correct(item.get(key), options)
+                    if matched is not None:
+                        break
+        normalized = ai._normalize_import_question({
+            "question": question,
+            "options": options,
+            "correctIndex": matched if matched is not None else 0,
+            "explanation": item.get("explanation") or item.get("izoh") or "",
+        })
+        if normalized:
+            items.append((normalized, matched is not None))
+    return items
 
+
+def _table_fallback_questions(table):
     if not table:
-        return json_response({"error": "Fayl bo'sh yoki format qo'llab-quvvatlanmaydi"}, 400)
-
+        return []
     start = 1 if _row_is_header(table[0]) else 0
-    questions = []
-    errors = []
+    items = []
     for line_no, row in enumerate(table[start:], start=start + 1):
         cells = [str(c or "").strip() for c in row]
         if not any(cells):
             continue
         if len(cells) < 2:
-            errors.append(f"{line_no}-qator: kamida savol va bitta variant kerak")
             continue
         question = cells[0]
         if not question:
@@ -378,29 +474,177 @@ def import_test_questions(request):
         options = cells[1:5]
         while len(options) < 4:
             options.append("")
+        if len([o for o in options if o]) < 2:
+            continue
         correct_raw = cells[5] if len(cells) > 5 else ""
-        correct = _parse_correct(correct_raw, options)
-        questions.append({
+        matched = _match_correct(correct_raw, options)
+        normalized = ai._normalize_import_question({
             "question": question,
             "options": options,
-            "correctIndex": correct,
+            "correctIndex": matched if matched is not None else 0,
         })
+        if normalized:
+            items.append((normalized, matched is not None))
+    return items
 
-    if not questions:
+
+def _fallback_questions(ext, name, data, text_content=""):
+    items = []
+    if ext == ".json":
+        items = _json_fallback_questions(data)
+    if not items:
+        try:
+            table = spreadsheet.read_table_bytes(name, data)
+            items = _table_fallback_questions(table)
+        except Exception:
+            items = []
+    if not items and text_content:
+        try:
+            rows = spreadsheet._parse_question_lines(text_content)
+            items = _table_fallback_questions(rows)
+        except Exception:
+            items = []
+    return items
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_auth
+@require_role("admin", "teacher")
+def import_test_questions(request):
+    """Har qanday fayldan (rasm, PDF, Excel, Word, CSV, JSON, matn) test
+    savollarini o'qib qaytaradi (saqlamaydi).
+
+    Savollarni ajratib olish va to'g'ri javoblarni aniqlashni sun'iy intellekt
+    bajaradi. AI ishlamasa, jadval/matn fayllar uchun oddiy zaxira o'quvchi
+    ishlatiladi.
+    """
+    upload = request.FILES.get("file")
+    if not upload:
+        return json_response({"error": "Fayl yuklanmadi"}, 400)
+
+    name = upload.name or "fayl"
+    try:
+        data = upload.read()
+    except Exception as e:
+        return json_response({"error": f"Faylni o'qishda xatolik: {str(e)}"}, 400)
+    if not data:
+        return json_response({"error": "Fayl bo'sh"}, 400)
+    if len(data) > MAX_IMPORT_BYTES:
+        return json_response({"error": "Fayl hajmi juda katta (30 MB dan oshmasin)"}, 400)
+
+    mime, ext = _detect_file_type(
+        name, getattr(upload, "content_type", ""), data
+    )
+    is_visual = mime.startswith("image/") or mime == "application/pdf"
+    if is_visual and len(data) > MAX_VISUAL_BYTES:
         return json_response(
-            {
-                "error": "Fayldan savollar topilmadi. Jadval namunasi: "
-                "Savol | A | B | C | D | To'g'ri javob. Word/matn faylida "
-                "savol raqam bilan, variantlar A) B) C) D) bilan boshlanadi.",
-            },
+            {"error": "Rasm yoki PDF hajmi 12 MB dan oshmasin. Kichraytirib qayta yuklang."},
             400,
         )
 
-    log_action(request, "import_test_questions", f"{len(questions)} ta savol fayldan o'qildi")
+    subject_hint = ""
+    subject_id = request.POST.get("subjectId")
+    if subject_id:
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT name FROM subjects WHERE id=%s", [int(subject_id)])
+                found = cursor.fetchone()
+                if found:
+                    subject_hint = found[0]
+        except (TypeError, ValueError):
+            pass
+    title_hint = (request.POST.get("title") or "").strip()
+
+    primary_mime = ""
+    primary_data = b""
+    text_content = ""
+    media = []
+    try:
+        if is_visual:
+            primary_mime, primary_data = mime, data
+        elif ext == ".docx" or (data[:2] == b"PK" and ext == ".docx"):
+            text_content = spreadsheet.docx_text(data)
+            media = spreadsheet.docx_media(data)
+            if not text_content:
+                text_content = spreadsheet.table_to_text(
+                    spreadsheet.read_table_bytes(name, data)
+                )
+        elif ext in (".xlsx", ".xls"):
+            text_content = spreadsheet.table_to_text(
+                spreadsheet.read_table_bytes(name, data)
+            )
+        elif ext == ".doc":
+            text_content = spreadsheet.legacy_doc_text(data)
+        else:
+            text_content = spreadsheet.decode_text(data)
+    except Exception as e:
+        print(f"[IMPORT] Faylni tayyorlashda xatolik ({name}): {e}")
+        text_content = ""
+
+    if not is_visual and not text_content.strip() and not media:
+        return json_response(
+            {"error": "Fayldan matn topilmadi yoki format qo'llab-quvvatlanmaydi."},
+            400,
+        )
+
+    try:
+        questions = ai.extract_quiz_from_file(
+            name,
+            mime_type=primary_mime,
+            data=primary_data,
+            text_content=text_content,
+            media=media,
+            subject_hint=subject_hint,
+            title_hint=title_hint,
+            max_questions=100,
+        )
+    except Exception as e:
+        print(f"[IMPORT] AI xatolik: {e}")
+        questions = []
+
+    source = "ai" if questions else None
+    warnings = []
+    if not questions:
+        ai_error = dict(ai.LAST_ERROR or {})
+        if not is_visual:
+            fallback_items = _fallback_questions(ext, name, data, text_content)
+            if fallback_items:
+                questions = [q for q, _ in fallback_items]
+                source = "file"
+                missing = sum(1 for _, explicit in fallback_items if not explicit)
+                if missing:
+                    warnings.append(
+                        f"{missing} ta savolda to'g'ri javob faylda ko'rsatilmagan "
+                        "va AI aniqlay olmadi — ularni qo'lda tekshiring."
+                    )
+                else:
+                    warnings.append(
+                        "AI xizmati javob bermadi; savollar va javoblar fayldan aniqlandi."
+                    )
+        if not questions:
+            message = _ai_failure_message(ai_error)
+            if not is_visual:
+                message += (
+                    " Fayldan savollar ham topilmadi. Jadval namunasi: "
+                    "Savol | A | B | C | D | To'g'ri javob."
+                )
+            return json_response(
+                {"error": message, "aiError": ai_error.get("message") or None},
+                502,
+            )
+
+    log_action(
+        request,
+        "import_test_questions",
+        f"{len(questions)} ta savol «{name}» faylidan o'qildi ({source})",
+    )
     return json_response({
         "questions": questions,
         "count": len(questions),
-        "errors": errors[:20],
+        "source": source,
+        "warnings": warnings[:20],
+        "errors": warnings[:20],
     })
 
 
