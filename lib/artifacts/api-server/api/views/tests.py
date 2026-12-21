@@ -61,9 +61,9 @@ def _serialize_test(row, include_questions=True):
         creator_name = f"{row['creator_first_name']} {row['creator_last_name'] or ''}".strip()
     teacher_name = _teacher_name(row)
     data = {
-        "id": row["id"], "groupId": row["group_id"], "groupName": row["group_name"],
-        # group_id bo'lmasa test barcha guruhlarga ko'rinadi.
-        "scope": "all" if row["group_id"] is None else "group",
+        # Testlar guruhga bog'lanmaydi — barcha guruhlar va o'quvchilar uchun umumiy.
+        "id": row["id"], "groupId": None, "groupName": None,
+        "scope": "all",
         "subjectId": row["subject_id"], "subjectName": row["subject_name"],
         "teacherId": row["teacher_id"], "teacherName": teacher_name,
         "createdById": row.get("created_by"), "createdByName": creator_name,
@@ -175,9 +175,8 @@ def resolve_subject_id(body):
 def list_tests(request):
     conditions = []
     params = []
-    if request.GET.get("groupId"):
-        conditions.append("t.group_id=%s")
-        params.append(int(request.GET["groupId"]))
+    # Testlar guruhga bog'lanmaydi: groupId filtri e'tiborga olinmaydi,
+    # barcha testlar barcha guruhlarga ko'rinadi.
     if request.GET.get("subjectId"):
         conditions.append("t.subject_id=%s")
         params.append(int(request.GET["subjectId"]))
@@ -204,15 +203,8 @@ def create_test(request):
     if not questions:
         return json_response({"error": "Kamida bitta to'liq savol kiritilishi kerak"}, 400)
 
-    # Guruh ixtiyoriy: berilmasa test barcha guruhlarga ko'rinadi.
-    group_id = body.get("groupId")
-    if group_id in (None, "", 0, "0"):
-        group_id = None
-    else:
-        try:
-            group_id = int(group_id)
-        except (TypeError, ValueError):
-            return json_response({"error": "groupId noto'g'ri"}, 400)
+    # Guruh tanlanmaydi: har qanday test barcha guruhlarga ko'rinadi.
+    group_id = None
 
     teacher_id = resolve_teacher_id(request, body)
     subject_id = resolve_subject_id(body)
@@ -254,16 +246,8 @@ def update_test(request, pk):
 
     updates = {}
     if "title" in body: updates["title"] = body["title"]
-    if "groupId" in body:
-        gid = body["groupId"]
-        # null / bo'sh — test barcha guruhlarga ko'rinadi.
-        if gid in (None, "", 0, "0"):
-            updates["group_id"] = None
-        else:
-            try:
-                updates["group_id"] = int(gid)
-            except (TypeError, ValueError):
-                return json_response({"error": "groupId noto'g'ri"}, 400)
+    # Testlar guruhga bog'lanmaydi — tahrirlanganda ham barcha guruhlarga ochiq bo'ladi.
+    updates["group_id"] = None
     if "subjectId" in body:
         sid = body["subjectId"]
         updates["subject_id"] = int(sid) if sid not in (None, "", 0, "0") else None

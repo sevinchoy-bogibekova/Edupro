@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { useListGroups, useListSubjects, useListTeachers } from "@workspace/api-client-react";
+import { useListSubjects, useListTeachers } from "@workspace/api-client-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -256,10 +256,9 @@ function AiGenerationPanel({ subjects, onCreated }: AiPanelProps) {
 }
 
 // ─── Manual Create Dialog ────────────────────────────────────────────
-function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherId, onCreated, onClose }: any) {
+function ManualCreateDialog({ subjects, teachers, isAdmin, fixedTeacherId, onCreated, onClose }: any) {
   const { toast } = useToast();
   const [title, setTitle] = useState("");
-  const [groupId, setGroupId] = useState("");
   const [subjectId, setSubjectId] = useState("");
   const [teacherId, setTeacherId] = useState(isAdmin ? "" : String(fixedTeacherId ?? ""));
   const [questions, setQuestions] = useState([{ question: "", options: ["", "", "", ""], correctIndex: 0 }]);
@@ -304,12 +303,13 @@ function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherI
   };
 
   const save = async () => {
-    if (!title.trim() || !groupId || !subjectId) { toast({ title: "Barcha maydonlarni to'ldiring", variant: "destructive" }); return; }
+    if (!title.trim() || !subjectId) { toast({ title: "Test nomi va fanni kiriting", variant: "destructive" }); return; }
     const filled = questions.filter((q) => q.question.trim() && q.options.some((o) => o.trim()));
     if (!filled.length) { toast({ title: "Kamida bitta savol kiriting", variant: "destructive" }); return; }
     setSaving(true);
     try {
-      const payload: any = { title: title.trim(), groupId: parseInt(groupId), subjectId: parseInt(subjectId), questions: filled };
+      // Guruh tanlanmaydi — test barcha guruhlarga ko'rinadi.
+      const payload: any = { title: title.trim(), subjectId: parseInt(subjectId), questions: filled };
       if (teacherId) payload.teacherId = parseInt(teacherId);
       const r = await apiFetch("/tests", { method: "POST", body: JSON.stringify(payload) });
       if (!r.ok) {
@@ -329,12 +329,6 @@ function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherI
       <div className="space-y-4">
         <div><Label>Test nomi *</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1" placeholder="Test sarlavhasi" /></div>
         <div className="grid grid-cols-2 gap-3">
-          <div><Label>Guruh *</Label>
-            <Select value={groupId} onValueChange={setGroupId}>
-              <SelectTrigger className="mt-1"><SelectValue placeholder="Tanlang" /></SelectTrigger>
-              <SelectContent>{groups.map((g: any) => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
           <div><Label>Fan *</Label>
             <Select value={subjectId} onValueChange={setSubjectId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Tanlang" /></SelectTrigger>
@@ -342,7 +336,7 @@ function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherI
             </Select>
           </div>
           {isAdmin && (
-            <div className="col-span-2">
+            <div>
               <Label>O'qituvchi (ixtiyoriy)</Label>
               <Select value={teacherId} onValueChange={setTeacherId}>
                 <SelectTrigger className="mt-1"><SelectValue placeholder="O'qituvchi tanlang" /></SelectTrigger>
@@ -440,7 +434,7 @@ function ManualCreateDialog({ groups, subjects, teachers, isAdmin, fixedTeacherI
 }
 
 // ─── Edit Test Dialog ────────────────────────────────────────────────
-function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { testId: number; groups: any[]; subjects: any[]; onUpdated: () => void; onClose: () => void }) {
+function EditTestDialog({ testId, subjects, onUpdated, onClose }: { testId: number; subjects: any[]; onUpdated: () => void; onClose: () => void }) {
   const { toast } = useToast();
   const { data: testDetail, isLoading } = useQuery<any>({
     queryKey: ["test-detail", testId],
@@ -449,7 +443,6 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
   });
 
   const [title, setTitle] = useState("");
-  const [groupId, setGroupId] = useState("");
   const [subjectId, setSubjectId] = useState("");
   const [questions, setQuestions] = useState([{ question: "", options: ["", "", "", ""], correctIndex: 0 }]);
   const [saving, setSaving] = useState(false);
@@ -462,7 +455,6 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
         try { q = JSON.parse(q); } catch { q = []; }
       }
       setTitle(testDetail.title || "");
-      setGroupId(testDetail.groupId ? String(testDetail.groupId) : "all");
       setSubjectId(String(testDetail.subjectId || ""));
       setQuestions(Array.isArray(q) && q.length ? q : [{ question: "", options: ["", "", "", ""], correctIndex: 0 }]);
       setInitialized(true);
@@ -484,7 +476,7 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
         method: "PATCH",
         body: JSON.stringify({
           title: title.trim(),
-          groupId: groupId === "all" ? null : parseInt(groupId),
+          groupId: null,
           subjectId: parseInt(subjectId),
           questions,
         }),
@@ -509,15 +501,6 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
       <div className="space-y-4">
         <div><Label>Test nomi *</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1" placeholder="Test sarlavhasi" /></div>
         <div className="grid grid-cols-2 gap-3">
-          <div><Label>Guruh</Label>
-            <Select value={groupId} onValueChange={setGroupId}>
-              <SelectTrigger className="mt-1"><SelectValue placeholder="Tanlang" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Barcha guruhlar</SelectItem>
-                {groups.map((g: any) => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
           <div><Label>Fan *</Label>
             <Select value={subjectId} onValueChange={setSubjectId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Tanlang" /></SelectTrigger>
@@ -565,7 +548,6 @@ export default function AdminTestsPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const { data: tests, isLoading, refetch } = useAllTests();
-  const { data: groups = [] } = useListGroups();
   const { data: subjects = [] } = useListSubjects();
   const { data: teachers = [] } = useListTeachers();
   const isAdmin = user?.role === "admin" || user?.role === "owner";
@@ -655,7 +637,6 @@ export default function AdminTestsPage() {
       <Dialog open={manualOpen} onOpenChange={setManualOpen}>
         {manualOpen && (
           <ManualCreateDialog
-            groups={groups}
             subjects={subjects}
             teachers={teachers}
             isAdmin={isAdmin}
@@ -670,7 +651,6 @@ export default function AdminTestsPage() {
         {editTestId && (
           <EditTestDialog
             testId={editTestId}
-            groups={groups as any[]}
             subjects={subjects as any[]}
             onUpdated={() => refetch()}
             onClose={() => setEditTestId(null)}

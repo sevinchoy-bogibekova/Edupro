@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  useListTests, useCreateTest, useDeleteTest, useListGroups, useListSubjects, getListTestsQueryKey,
+  useListTests, useDeleteTest, useListSubjects, getListTestsQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/components/auth-provider";
@@ -70,7 +70,6 @@ const questionSchema = z.object({
 
 const testSchema = z.object({
   title: z.string().min(1, "Test nomi kiritilishi shart"),
-  groupId: z.coerce.number().min(1, "Guruh tanlanishi shart"),
   subjectId: z.coerce.number().min(1, "Fan tanlanishi shart"),
   questions: z.array(questionSchema).min(1, "Kamida 1 ta savol kerak"),
 });
@@ -239,14 +238,14 @@ function AiTab({ subjects, teacherId, onCreated }: any) {
 }
 
 // ─── Manual Tab ─────────────────────────────────────────────────────
-function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
+function ManualTab({ subjects, teacherId, onCreated }: any) {
   const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
   const [importing, setImporting] = useState(false);
 
   const form = useForm<z.infer<typeof testSchema>>({
     resolver: zodResolver(testSchema),
-    defaultValues: { title: "", groupId: 0, subjectId: 0, questions: [{ question: "", options: ["", "", "", ""], correctIndex: 0 }] },
+    defaultValues: { title: "", subjectId: 0, questions: [{ question: "", options: ["", "", "", ""], correctIndex: 0 }] },
   });
   const { fields, append, remove, replace } = useFieldArray({ control: form.control, name: "questions" });
 
@@ -279,7 +278,7 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
 
   const onSubmit = async (values: z.infer<typeof testSchema>) => {
     try {
-      const payload: any = { title: values.title, groupId: values.groupId, subjectId: values.subjectId, questions: values.questions };
+      const payload: any = { title: values.title, subjectId: values.subjectId, questions: values.questions };
       if (teacherId) payload.teacherId = teacherId;
       const r = await apiFetch("/tests", {
         method: "POST",
@@ -291,7 +290,7 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
       }
       toast({ title: "✅ Test muvaffaqiyatli yaratildi" });
       setIsOpen(false);
-      form.reset({ title: "", groupId: 0, subjectId: 0, questions: [{ question: "", options: ["", "", "", ""], correctIndex: 0 }] });
+      form.reset({ title: "", subjectId: 0, questions: [{ question: "", options: ["", "", "", ""], correctIndex: 0 }] });
       onCreated();
     } catch (err: any) { toast({ title: err?.message || "Xatolik yuz berdi", variant: "destructive" }); }
   };
@@ -310,15 +309,6 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
                 <FormItem><FormLabel>Test nomi</FormLabel><FormControl><Input placeholder="Masalan: 1-bob yakuniy test" {...field} /></FormControl><FormMessage /></FormItem>
               )} />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <FormField control={form.control} name="groupId" render={({ field }) => (
-                  <FormItem><FormLabel>Guruh</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
-                      <FormControl><SelectTrigger><SelectValue placeholder="Guruh tanlang" /></SelectTrigger></FormControl>
-                      <SelectContent>{groups?.map((g: any) => <SelectItem key={g.id} value={g.id.toString()}>{g.name}</SelectItem>)}</SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )} />
                 <FormField control={form.control} name="subjectId" render={({ field }) => (
                   <FormItem><FormLabel>Fan</FormLabel>
                     <Select onValueChange={field.onChange} value={field.value?.toString() || ""}>
@@ -409,7 +399,7 @@ function ManualTab({ groups, subjects, teacherId, onCreated }: any) {
 }
 
 // ─── Edit Test Dialog ────────────────────────────────────────────────
-function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { testId: number; groups: any[]; subjects: any[]; onUpdated: () => void; onClose: () => void }) {
+function EditTestDialog({ testId, subjects, onUpdated, onClose }: { testId: number; subjects: any[]; onUpdated: () => void; onClose: () => void }) {
   const { toast } = useToast();
   const { data: testDetail, isLoading } = useQuery<any>({
     queryKey: ["test-detail-teacher", testId],
@@ -418,7 +408,6 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
   });
 
   const [title, setTitle] = useState("");
-  const [groupId, setGroupId] = useState("");
   const [subjectId, setSubjectId] = useState("");
   const [questions, setQuestions] = useState([{ question: "", options: ["", "", "", ""], correctIndex: 0 }]);
   const [saving, setSaving] = useState(false);
@@ -427,7 +416,6 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
   useEffect(() => {
     if (testDetail) {
       setTitle(testDetail.title || "");
-      setGroupId(testDetail.groupId ? String(testDetail.groupId) : "all");
       setSubjectId(String(testDetail.subjectId || ""));
       setQuestions(testDetail.questions?.length ? testDetail.questions : [{ question: "", options: ["", "", "", ""], correctIndex: 0 }]);
       setInitialized(true);
@@ -449,7 +437,7 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
         method: "PATCH",
         body: JSON.stringify({
           title: title.trim(),
-          groupId: groupId === "all" ? null : parseInt(groupId),
+          groupId: null,
           subjectId: parseInt(subjectId),
           questions,
         }),
@@ -472,15 +460,6 @@ function EditTestDialog({ testId, groups, subjects, onUpdated, onClose }: { test
       <div className="space-y-4">
         <div><Label>Test nomi *</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1" /></div>
         <div className="grid grid-cols-2 gap-3">
-          <div><Label>Guruh</Label>
-            <Select value={groupId} onValueChange={setGroupId}>
-              <SelectTrigger className="mt-1"><SelectValue placeholder="Tanlang" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Barcha guruhlar</SelectItem>
-                {groups?.map((g: any) => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
           <div><Label>Fan *</Label>
             <Select value={subjectId} onValueChange={setSubjectId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Tanlang" /></SelectTrigger>
@@ -530,7 +509,6 @@ export default function TeacherTestsPage() {
   const { toast } = useToast();
 
   const { data: tests, isLoading } = useListTests({});
-  const { data: groups } = useListGroups({ teacherId: user?.profileId ?? undefined });
   const { data: subjects } = useListSubjects();
   const deleteTest = useDeleteTest();
   const [editTestId, setEditTestId] = useState<number | null>(null);
@@ -569,7 +547,6 @@ export default function TeacherTestsPage() {
 
         <TabsContent value="manual" className="mt-4">
           <ManualTab
-            groups={groups}
             subjects={subjects}
             teacherId={user?.profileId ?? 0}
             onCreated={() => queryClient.invalidateQueries({ queryKey: getListTestsQueryKey() })}
@@ -627,7 +604,6 @@ export default function TeacherTestsPage() {
         {editTestId && (
           <EditTestDialog
             testId={editTestId}
-            groups={groups as any[] ?? []}
             subjects={subjects as any[] ?? []}
             onUpdated={() => queryClient.invalidateQueries({ queryKey: getListTestsQueryKey() })}
             onClose={() => setEditTestId(null)}

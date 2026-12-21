@@ -114,6 +114,15 @@ class Command(BaseCommand):
                 )
                 self.stdout.write("+ tests.created_by qo'shildi")
 
+            # Eski guruhga bog'langan testlarni ham barcha guruhlarga ochamiz.
+            cursor.execute(
+                "UPDATE tests SET group_id=NULL WHERE group_id IS NOT NULL"
+            )
+            if cursor.rowcount:
+                self.stdout.write(
+                    f"+ {cursor.rowcount} ta eski test barcha guruhlarga ochildi"
+                )
+
             created_default = False
             cursor.execute(
                 "SELECT id FROM centers ORDER BY is_active DESC, id LIMIT 1"
